@@ -1,0 +1,432 @@
+/*
+ * Faults of the game's own code that end it now and then, put right while it runs (0.9.71).
+ *
+ * The pictures of people. A picture lives while somebody needs it: +0x48 counts them. Whoever needs one looks for it by its name in the library's list and counts himself, both under the lock of the
+ * library (FUN_100072300, FUN_100072210). Whoever has done with it takes himself off the count without that lock (FUN_100070e20), and when he was the last, the picture is destroyed, and only then does it
+ * leave the list (FUN_1000733a0, FUN_1000724b0). When a level comes, its people are dressed by two threads at once: one finds the pictures of the next one, the other has painted the last one with the
+ * same pictures and lets them go. So a picture may be found after its last user has gone, and be destroyed in the hands of who has found it: the game goes on with memory that is somebody else's by then.
+ * SEEN: in the game without any module, on one way of some sixty from level to level, an exception at an address that is no code (0x43F, 0x3D1, 0x11C), and now and then the end of the game
+ * (research/evidence/level_change_report.md).
+ * Now the last one takes the picture off the list under the lock, together with the count: nobody finds it any more.
+ *
+ * The people of a level that goes. They are dressed by a thread of its own (FUN_10025bd50), one after another, the nearest first, long after the player has come: seventy of them take ten seconds. What it
+ * has done goes back to the main thread, once a frame. When the level goes meanwhile (FUN_10007d4a0 takes it apart), nobody asks what that thread is about: it goes on with somebody whose memory has been
+ * taken back, and what it has done for the old level comes to the new one. SEEN: exceptions in both threads where a level was left some seconds after it had come, and «Error moving to new map» with the
+ * game standing still for good where it was left at once.
+ * Now, before the way into another level (FUN_100180920) and before the end of a game (FUN_1001258d0) touch anything, nobody of those who wait is begun any more, the piece of work in hand comes to its
+ * end, and what has been done goes where it belongs: some hundredths of a second in the dark. (Later is too late: a piece of work that comes in when the level is half apart ends the game at once.)
+ * The thread that finds how the light falls goes through the objects of the level as well (SEEN: it read one that was no more): the level waits for it too.
+ *
+ * The lamps of a cell (0.9.75). The light from above is reckoned cell by cell out of the lamps that reach it: a cell keeps a list of them, twelve at most (200 bytes: how many, then sixteen for each).
+ * FUN_1001f6160 takes them over into a list of twelve on its stack, and under a sky the sun goes in first (+0x159 of the manager): a cell with twelve lamps writes one of them over what comes after the
+ * list. SEEN: a chapel under an open sky with its own lamps and four braziers - an exception in every frame from there on and no picture any more. Now a cell under the sun gives eleven.
+ *
+ * The parts of a record (0.9.75). A record of a thing or a person is a row of parts: a word that tells what it is, its length with these eight bytes, what it holds. FUN_100103a90 looks for one of them and
+ * goes on by the length: a part without a length has it go round for ever. SEEN once in some twenty runs of the island: the thread that dresses the people stood still so, and whoever was still to come
+ * would never have come (level_design_report.md). What makes such a record is not known. Now the search ends there, as if there were no such part, and the log tells of the record.
+ *
+ * The reach of a hand (0.9.76). Whether he can take what lies under the pointer, and whether a thing may be put down where the pointer is, two functions say (FUN_10011e6f0, FUN_10011e5e0): not
+ * farther from him than three metres, and not higher than 245 cm - over the zero of the level, where the game's levels have their floors (levers and doors: 300 cm). A third one lets no corner of a
+ * thing that is put down be higher than 280 cm (FUN_1001178c0). On the ground of a hill and on the second floor of a house everything is higher than that: nothing can be picked up there, put down or
+ * opened. SEEN: on the hills of the island. Now all three are counted from the ground he stands on, where that is above zero.
+ *
+ * What the physics says of itself (0.9.78). Where a joint is 80 cm out of its place the physics brings it back by degrees and says so by the writer of the game's messages: «Excessive constraint delta:
+ * Skeleton L : 18LHand», «Excessive pivot delta.» (FUN_10015da80) and the like of what bodies meet (FUN_100084ff0). They are its maker's notes for himself, there is nothing for a player to do about them, but
+ * they stand over the picture for some seconds as if something were broken (the user's point 87). Now they go into the module's log, the first twenty of a run. Why they came is another matter
+ * (eck_ground.c, Astray).
+ *
+ * The end of a sound (0.9.78). Many times a second the thread of the sounds goes through the channels of every mixer (FUN_1000cee30), and each has the number of the source it sounds from. Whoever ends a sound in
+ * another thread (FUN_1000cd690: a blow that is over, water left behind, a level that goes) sets that number to -1 whatever the thread of the sounds is about, and it reads far outside of the row of sources
+ * then; so do those who change what a level sounds like (FUN_1000ce7b0, FUN_1000ce830). The game catches that, says «Error: Error processing audio environment.» over the picture, and what would have been
+ * heard is late. SEEN in a run of the user's (25.12.2026); with a thread that begins and ends sounds without a pause four times in half a minute, always at that number. Now a sound ends between two rounds
+ * of the thread of the sounds.
+ *
+ * What the game catches. An exception in its own code the game mostly catches and goes on, with a line that does not say where it was: the module's log has the place now, the first twelve of a run.
+ */
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <intrin.h>
+#include <string.h>
+#include "eck_game.h"
+#include "eck_mend.h"
+
+#define LIBRARY_LOCK 0x49B7A0
+/* of a picture */
+#define USERS 0x48
+#define LIBRARY 0x50            /* whose list it is in; 0 — in none */
+
+static const Site Pictures[] = {
+    {"LetPictureGo", 0x70E20, 24, "53 48 8D 64 24 E0 48 89 CB 48 83 3B 00 74 20 90 48 8B 03 83 68 48 01 48"},
+    {"OffTheList", 0x724B0, 24, "53 57 56 41 54 41 55 41 56 48 8D 64 24 D8 48 89 CB 48 89 D6 48 8B 0D D5"},
+    {"Destroy", 0xBF60, 24, "48 8D 64 24 D8 48 89 C8 48 85 C9 74 0F 48 89 C1 BA 01 00 00 00 48 8B 00"},
+    {"Lock", 0x1A410, 22, "48 8D 64 24 D8 48 89 C8 48 8D 48 08 E8 4F 6F FE FF 90 48 8D 64 24"},
+    {"Unlock", 0x1A430, 22, "48 8D 64 24 D8 48 89 C8 48 8D 48 08 E8 3F 6F FE FF 90 48 8D 64 24"},
+};
+
+#define LIGHT 0x56B2C0          /* the thread that finds how the light falls: +0x58, 2 — it waits for work; +0x48 — how many objects it goes through */
+#define WORKER 0x5B3B20         /* the thread that dresses: +0x50 — how many of the level's people there are for it, +0x60 — whose turn it is, +0x28 — its state: from 8 on it runs, of the bits 0x30 only 0x10 —
+                                   it has nothing to do and sleeps (FUN_10001a690) */
+static const Site Level[] = {
+    {"ToAnother", 0x180920, 24, "55 48 89 E5 48 8D A4 24 30 FF FF FF 48 89 9D 58 FF FF FF 48 89 BD 60 FF"},
+    {"GameEnds", 0x1258D0, 24, "53 56 48 8D 64 24 D8 48 C7 05 3E A7 3C 00 00 00 00 00 B1 01 E8 47 3B 01"},
+    {"Worker", 0x25BD50, 24, "55 48 89 E5 48 8D A4 24 B0 FE FF FF 48 89 9D D8 FE FF FF 48 89 4D F8 31"},
+    {"JobsDone", 0x1AC10, 24, "53 57 56 41 54 41 55 48 8D 64 24 D0 48 89 CB 48 89 D8 8B 10 3B 50 04 0F"},
+    {"WorkDone", 0x25ACD0, 24, "55 48 89 E5 48 8D 64 24 C0 48 89 5D E0 C6 45 FC 01 EB 52 0F 1F 44 00 00"},
+    {"PicturesDone", 0x1E5EA0, 24, "55 48 89 E5 48 8D 64 24 C0 48 89 5D E0 C6 45 FC 01 C6 05 58 51 38 00 01"},
+};
+
+/* of a tile of the volume of light: its first cell, the manager, the scene; of the manager: whether the sun is up; of the scene: the lists of its cells, how many cells there are across and down */
+#define TILE_COLUMN 0x10
+#define TILE_ROW 0x14
+#define TILE_MANAGER 0xA8
+#define TILE_SCENE 0xB0
+#define SUN_IS_UP 0x159
+#define CELL_LAMPS 0x2E0
+#define CELLS_ACROSS 0x2E8
+#define CELLS_DOWN 0x2EC
+#define LAMPS_SIZE 200
+#define LAMPS_UNDER_SUN 11
+static const Site Lamps[] = {{"LampsOfCells", 0x1F6160, 24, "53 57 56 41 54 41 55 41 56 41 57 48 8D A4 24 10 FF FF FF 66 0F 7F B4 24"}};
+typedef __int64 (*LampsFn)(BYTE *tile);
+static LampsFn g_lamps;
+
+/* in the place of FUN_1001f6160: for as long as it runs a cell under the sun has eleven lamps */
+static __int64 LampsOfCells(BYTE *tile)
+{
+    BYTE *manager = PTRAT(tile, TILE_MANAGER), *scene = PTRAT(tile, TILE_SCENE), *lists = scene ? PTRAT(scene, CELL_LAMPS) : NULL;
+    int was[64], i;
+    __int64 answer;
+    static int said;
+    if (!manager || !lists || !manager[SUN_IS_UP])
+        return g_lamps(tile);
+    for (i = 0; i < 64; i++)
+    {
+        int c = (int)U32AT(tile, TILE_COLUMN) + i % 8, r = (int)U32AT(tile, TILE_ROW) + i / 8;
+        BYTE *cell = c >= 0 && r >= 0 && c < (int)U32AT(scene, CELLS_ACROSS) && r < (int)U32AT(scene, CELLS_DOWN) ? lists + ((size_t)r * U32AT(scene, CELLS_ACROSS) + c) * LAMPS_SIZE : NULL;
+        was[i] = 0;
+        if (cell && (int)U32AT(cell, 0) > LAMPS_UNDER_SUN)
+        {
+            was[i] = (int)U32AT(cell, 0);
+            U32AT(cell, 0) = LAMPS_UNDER_SUN;
+            if (!said++)
+                Log("mend twelve lamps under the sun at cell %d %d", c, r);
+        }
+    }
+    answer = g_lamps(tile);
+    for (i = 0; i < 64; i++)
+        if (was[i])
+            U32AT(lists + ((size_t)(U32AT(tile, TILE_ROW) + i / 8) * U32AT(scene, CELLS_ACROSS) + U32AT(tile, TILE_COLUMN) + i % 8) * LAMPS_SIZE, 0) = was[i];
+    return answer;
+}
+
+/* the game's own, cm: for things and places (0x3127B0), for doors and levers (0x3127B8: for how far from him, too), for the corners of what is put down (0x312338) */
+#define REACH 245.0f
+#define REACH_DOOR 300.0f
+#define REACH_CORNER 280.0f
+static const Site Reach[] = {
+    {"ReachPlace", 0x11E612, 9, "F3 44 0F 10 0D 95 41 1F 00"},
+    {"ReachThing", 0x11E77B, 9, "F3 44 0F 10 0D 2C 40 1F 00"},
+    {"ReachDoor", 0x11E81B, 9, "F3 44 0F 10 0D 94 3F 1F 00"},
+    {"ReachCorner", 0x117987, 7, "0F 2F 05 AA A9 1F 00"},
+    {"MayPut", 0x11E5E0, 24, "53 48 8D 64 24 90 66 0F 7F 74 24 40 66 44 0F 7F 44 24 50 66 44 0F 7F 4C"},
+    {"MayTake", 0x11E6F0, 24, "53 57 56 48 8D A4 24 50 FF FF FF 66 0F 7F B4 24 80 00 00 00 66 44 0F 7F"},
+};
+typedef char (*MayPutFn)(const float *place);
+typedef char (*MayTakeFn)(BYTE *control);
+static MayPutFn g_may_put;
+static MayTakeFn g_may_take;
+static float *g_reach;          /* how high he reaches now: things and places, doors and levers, corners */
+
+/* one of the instructions that take a height (movss xmm9, [so many bytes from here]; comiss xmm0, [the same]) takes it from ours; `operand` — where in it that is said */
+static int ReachFrom(DWORD rva, int operand, const float *ours)
+{
+    BYTE *at = GAME(rva) + operand;
+    __int64 way = (const BYTE *)ours - (at + 4);
+    DWORD old;
+    if (way != (int)way || !VirtualProtect(at, 4, PAGE_EXECUTE_READWRITE, &old))
+        return 0;
+    *(int *)at = (int)way;
+    VirtualProtect(at, 4, old, &old);
+    FlushInstructionCache(GetCurrentProcess(), at, 4);
+    return 1;
+}
+
+/* before the game asks, in the main thread */
+static void FromGround(void)
+{
+    BYTE *who = PTRAT(GAME(PLAYER), 0), *node = who ? PTRAT(who, 0x18) : NULL, *sector = node ? PTRAT(node, 0x130) : NULL;
+    float ground = sector ? F32AT(who, 0xA60) + F32AT(sector, 0x68) : 0;       /* (how high the floor under him is) */
+    if (!(ground > 0) || ground > 100000)
+        ground = 0;
+    g_reach[0] = REACH + ground;
+    g_reach[1] = REACH_DOOR + ground;
+    g_reach[2] = REACH_CORNER + ground;
+}
+
+static char MayPut(const float *place)
+{
+    FromGround();
+    return g_may_put(place);
+}
+
+static char MayTake(BYTE *control)
+{
+    FromGround();
+    return g_may_take(control);
+}
+
+static int ReachStart(void)
+{
+    BYTE *near_ = NearBlock(sizeof(float) * 3);
+    if (!near_)
+        return 0;
+    g_reach = (float *)near_;
+    /* (the game's own numbers till all of them look here) */
+    g_reach[0] = REACH;
+    g_reach[1] = REACH_DOOR;
+    g_reach[2] = REACH_CORNER;
+    if (!ReachFrom(0x11E612, 5, g_reach) || !ReachFrom(0x11E77B, 5, g_reach) || !ReachFrom(0x11E81B, 5, g_reach + 1) || !ReachFrom(0x117987, 3, g_reach + 2))
+        return 0;
+    g_may_put = (MayPutFn)Detour(0x11E5E0, 6, (void *)MayPut);
+    g_may_take = (MayTakeFn)Detour(0x11E6F0, 11, (void *)MayTake);
+    return g_may_put && g_may_take;
+}
+
+static const Site Parts[] = {{"PartOfRecord", 0x103A90, 24, "31 C0 4C 8B 09 44 8B 41 08 4C 03 01 EB 15 66 90 41 3B 11 75 07 4C 89 C8"}};
+
+/* in the place of FUN_100103a90. record: where it lies, its size */
+static BYTE *PartOfRecord(BYTE **record, DWORD what)
+{
+    BYTE *at = record[0], *end = at + *(DWORD *)(record + 1);
+    static volatile LONG said;
+    while (at < end)
+    {
+        DWORD length;
+        if (*(DWORD *)at == what)
+            return at;
+        length = *(DWORD *)(at + 4);
+        if (!length)
+        {
+            if (InterlockedIncrement(&said) <= 8)
+                Log("mend a record without an end: %p, %u bytes, part %X at %u, looked for %X, by %p", record[0], *(DWORD *)(record + 1), *(DWORD *)at, (DWORD)(at - record[0]), what, _ReturnAddress());
+            return NULL;
+        }
+        at += length;
+    }
+    return NULL;
+}
+
+/* in the place of FUN_100070e20 */
+static void LetPictureGo(BYTE **whose)
+{
+    BYTE *picture = *whose, *lock = PTRAT(GAME(LIBRARY_LOCK), 0);
+    int last;
+    if (!picture)
+        return;
+    if (lock)
+        ((void (*)(BYTE *))GAME(0x1A410))(lock);
+    last = InterlockedDecrement((volatile LONG *)(picture + USERS)) == 0;
+    if (last && PTRAT(picture, LIBRARY))
+    {
+        ((void (*)(BYTE *, BYTE *))GAME(0x724B0))(PTRAT(picture, LIBRARY), picture);
+        PTRAT(picture, LIBRARY) = NULL;
+    }
+    if (lock)
+        ((void (*)(BYTE *))GAME(0x1A430))(lock);
+    /* (not under the lock: it takes others) */
+    if (last)
+        ((void (*)(BYTE *))GAME(0xBF60))(picture);
+    *whose = NULL;
+}
+
+typedef void (*AnotherFn)(void *name, __int64 b, __int64 c);
+typedef void (*EndsFn)(void);
+static volatile AnotherFn g_another;
+static volatile EndsFn g_ends;
+
+/* 1 — it has something in its hands, or somebody has asked for clothes, a character, a thing; or the light is being found */
+static int Works(const BYTE *worker)
+{
+    static const DWORD Asked[] = {0x5B3A60, 0x5B39C0, 0x5B3A00};
+    const BYTE *light = PTRAT(GAME(LIGHT), 0);
+    int i;
+    if (light && (!(*(volatile DWORD *)(light + 0x58) & 2) || *(volatile DWORD *)(light + 0x48)))
+        return 1;
+    for (i = 0; i < 3; i++)
+        if (*(volatile int *)GAME(Asked[i]) != *(volatile int *)GAME(Asked[i] + 4))
+            return 1;
+    return U32AT(worker, 0x28) >= 8 && (*(volatile DWORD *)(worker + 0x28) & 0x30) != 0x10;
+}
+
+/* what the main thread does once a frame with the work that is done: it puts the clothes on, and paints the pictures of people */
+static void Done(void)
+{
+    ((char (*)(void))GAME(0x25ACD0))();
+    ((char (*)(void))GAME(0x1E5EA0))();
+}
+
+/* the level is about to go: in the main thread, the world stands still, the screen is black */
+static void Settle(void)
+{
+    BYTE *worker = PTRAT(GAME(WORKER), 0);
+    DWORD began = GetTickCount(), took;
+    int waiting;
+    if (!worker)
+        return;
+    waiting = (int)U32AT(worker, 0x50) - (int)U32AT(worker, 0x60);
+    U32AT(worker, 0x50) = 0;
+    __try
+    {
+        /* (not for ever: what would not end is left as the game leaves it) */
+        while (Works(worker) && GetTickCount() - began < 3000)
+        {
+            Done();
+            Sleep(1);
+        }
+        Done();
+    }
+    __except (EXCEPTION_EXECUTE_HANDLER)
+    {
+        Log("mend fault settle");
+    }
+    took = GetTickCount() - began;
+    if (took > 15 || waiting > 0)
+        Log("mend level goes: %d not dressed yet, waited ms=%lu%s", max(waiting, 0), took, Works(worker) ? " in vain" : "");
+}
+
+/* (either place is taken a moment before it is known what stood there) */
+static void ToAnother(void *name, __int64 b, __int64 c)
+{
+    while (!g_another)
+        Sleep(0);
+    Settle();
+    g_another(name, b, c);
+}
+
+static void GameEnds(void)
+{
+    while (!g_ends)
+        Sleep(0);
+    Settle();
+    /* (what is to be done with them in the main thread, too: on the way into another level the game does it itself) */
+    Sleep(13);
+    ((void (*)(void *))GAME(0x1AC10))(GAME(MAIN_QUEUE));
+    g_ends();
+}
+
+/* the pointer of the writer of messages is set once, as the game begins; the second place is one that calls it: both name it by its distance, so it stands where it is looked for */
+#define WRITER 0x2AB6B0
+static const Site Reports[] = {
+    {"WriterIsSet", 0x26D6F, 7, "48 89 05 3A 49 28 00"},
+    {"PivotSays", 0x15E1AA, 6, "FF 15 00 D5 14 00"},
+};
+typedef void (*WriterFn)(int kind, const char *title, const char *text);
+static WriterFn g_writer;
+
+static void Writer(int kind, const char *title, const char *text)
+{
+    static volatile LONG count;
+    if (kind == 4 && text && (!strncmp(text, "Excessive ", 10) || !strncmp(text, "Invalid constraint", 18) || !strncmp(text, "Error processing audio", 22)))
+    {
+        if (InterlockedIncrement(&count) <= 20)
+            Log("game: %s", text);
+        return;
+    }
+    g_writer(kind, title, text);
+}
+
+static int WriterStart(void)
+{
+    WriterFn now = (WriterFn)PTRAT(GAME(WRITER), 0);
+    /* (till the game has set its own there is one that does nothing) */
+    if ((BYTE *)now == GAME(0x187F0))
+        return 0;
+    g_writer = now;
+    PTRAT(GAME(WRITER), 0) = (BYTE *)Writer;
+    return 1;
+}
+
+static const Site Sounds[] = {
+    {"SoundsGo", 0xCEE30, 24, "55 48 89 E5 48 8D 64 24 90 48 89 5D B8 48 89 75 C0 48 89 4D F8 48 89 C8"},
+    {"SoundEnds", 0xCD690, 24, "55 48 89 E5 48 8D 64 24 C0 48 89 5D E8 48 89 4D F8 48 89 CA 48 8D 05 55"},
+    {"SilentLevel", 0xCE7B0, 24, "53 48 8D 64 24 E0 48 89 CB 48 83 BB 80 00 00 00 00 74 0D 48 8D 8B 80 00"},
+    {"LevelSounds", 0xCE830, 24, "55 48 89 E5 48 8D A4 24 50 FF FF FF 48 89 5D 88 48 89 7D 90 48 89 75 98"},
+};
+typedef void (*SoundsFn)(void *of);
+typedef void (*LevelSoundsFn)(BYTE *mixer, const char *name, float loud);
+static volatile SoundsFn g_sounds_go, g_sound_ends, g_level_silent;
+static volatile LevelSoundsFn g_level_sounds;
+static CRITICAL_SECTION g_sounds;
+
+/* (one thread may come in again: the round of the sounds ends some of them itself) */
+static void One(volatile SoundsFn *what, void *of)
+{
+    while (!*what)
+        Sleep(0);
+    EnterCriticalSection(&g_sounds);
+    __try
+    {
+        (*what)(of);
+    }
+    __finally
+    {
+        LeaveCriticalSection(&g_sounds);
+    }
+}
+
+static void SoundsGo(void *mixer) { One(&g_sounds_go, mixer); }
+static void SoundEnds(void *channel) { One(&g_sound_ends, channel); }
+static void LevelSilent(void *mixer) { One(&g_level_silent, mixer); }
+
+static void LevelSounds(BYTE *mixer, const char *name, float loud)
+{
+    while (!g_level_sounds)
+        Sleep(0);
+    EnterCriticalSection(&g_sounds);
+    __try
+    {
+        g_level_sounds(mixer, name, loud);
+    }
+    __finally
+    {
+        LeaveCriticalSection(&g_sounds);
+    }
+}
+
+static int SoundsStart(void)
+{
+    InitializeCriticalSection(&g_sounds);
+    g_sound_ends = (SoundsFn)Detour(0xCD690, 9, (void *)SoundEnds);
+    g_level_silent = (SoundsFn)Detour(0xCE7B0, 6, (void *)LevelSilent);
+    g_level_sounds = (LevelSoundsFn)Detour(0xCE830, 12, (void *)LevelSounds);
+    g_sounds_go = (SoundsFn)Detour(0xCEE30, 9, (void *)SoundsGo);
+    return g_sounds_go && g_sound_ends && g_level_silent && g_level_sounds;
+}
+
+static LONG CALLBACK Caught(EXCEPTION_POINTERS *what)
+{
+    static volatile LONG count;
+    const EXCEPTION_RECORD *r = what->ExceptionRecord;
+    ULONG_PTR at = (ULONG_PTR)r->ExceptionAddress - (ULONG_PTR)GAME(0);
+    if (r->ExceptionCode == EXCEPTION_ACCESS_VIOLATION && at < 0x2AA000 && r->NumberParameters >= 2 && InterlockedIncrement(&count) <= 12)
+        Log("game fault at %X %s %llX", (DWORD)at, r->ExceptionInformation[0] ? "writing" : "reading", (unsigned long long)r->ExceptionInformation[1]);
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+
+/* called once from the module's thread, after all the others: they look at the same places (eck_saves.c), and these are others from here on */
+void MendStart(BYTE *image)
+{
+    int pictures = PlacesRight(image, Pictures, sizeof Pictures / sizeof Pictures[0], "mend") && Detour(0x70E20, 6, (void *)LetPictureGo);
+    if (PlacesRight(image, Level, sizeof Level / sizeof Level[0], "mend"))
+    {
+        g_another = (AnotherFn)Detour(0x180920, 12, (void *)ToAnother);
+        g_ends = (EndsFn)Detour(0x1258D0, 7, (void *)GameEnds);
+    }
+    AddVectoredExceptionHandler(1, Caught);
+    if (PlacesRight(image, Lamps, 1, "mend"))
+        g_lamps = (LampsFn)Detour(0x1F6160, 5, (void *)LampsOfCells);
+    Log("mend on pictures=%d people=%d lamps=%d parts=%d reach=%d says=%d sounds=%d", pictures, g_another != NULL && g_ends != NULL, g_lamps != NULL,
+        PlacesRight(image, Parts, 1, "mend") && Detour(0x103A90, 5, (void *)PartOfRecord) != NULL,
+        PlacesRight(image, Reach, sizeof Reach / sizeof Reach[0], "mend") && ReachStart(), PlacesRight(image, Reports, sizeof Reports / sizeof Reports[0], "mend") && WriterStart(),
+        PlacesRight(image, Sounds, sizeof Sounds / sizeof Sounds[0], "mend") && SoundsStart());
+}

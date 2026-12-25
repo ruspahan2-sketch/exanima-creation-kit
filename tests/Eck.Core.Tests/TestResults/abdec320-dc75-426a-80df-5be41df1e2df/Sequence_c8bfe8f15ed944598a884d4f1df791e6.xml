@@ -1,0 +1,8 @@
+<?xml version="1.0"?>
+<TestSequence>
+  <Test Name="Eck.Core.Tests.PowerTests.Project_tree_goes_into_a_mod_and_comes_back_from_the_players_game" DisplayName="Eck.Core.Tests.PowerTests.Project_tree_goes_into_a_mod_and_comes_back_from_the_players_game" Source="D:\Exanima Mod\tests\Eck.Core.Tests\bin\Debug\net8.0\Eck.Core.Tests.dll" Completed="True" />
+  <Test Name="Eck.Core.Tests.PowerTests.Texts_change_without_touching_other_nodes" DisplayName="Eck.Core.Tests.PowerTests.Texts_change_without_touching_other_nodes" Source="D:\Exanima Mod\tests\Eck.Core.Tests\bin\Debug\net8.0\Eck.Core.Tests.dll" Completed="True" />
+  <Test Name="Eck.Core.Tests.PowerTests.Nodes_add_link_and_remove_with_links_renumbered" DisplayName="Eck.Core.Tests.PowerTests.Nodes_add_link_and_remove_with_links_renumbered" Source="D:\Exanima Mod\tests\Eck.Core.Tests\bin\Debug\net8.0\Eck.Core.Tests.dll" Completed="True" />
+  <Test Name="Eck.Core.Tests.PowerTests.Key_parts_read_and_write_back" DisplayName="Eck.Core.Tests.PowerTests.Key_parts_read_and_write_back" Source="D:\Exanima Mod\tests\Eck.Core.Tests\bin\Debug\net8.0\Eck.Core.Tests.dll" Completed="True" />
+  <Test Name="Eck.Core.Tests.PowerTests.Exe_costs_match_the_catalog_and_patch_only_a_test_copy" DisplayName="Eck.Core.Tests.PowerTests.Exe_costs_match_the_catalog_and_patch_only_a_test_copy" Source="D:\Exanima Mod\tests\Eck.Core.Tests\bin\Debug\net8.0\Eck.Core.Tests.dll" Completed="False" />
+</TestSequence>

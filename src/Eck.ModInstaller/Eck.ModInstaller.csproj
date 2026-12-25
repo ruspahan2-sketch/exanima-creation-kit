@@ -1,0 +1,40 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>12</LangVersion>
+    <RootNamespace>Eck.Installer</RootNamespace>
+    <AssemblyName>ExanimaModInstaller</AssemblyName>
+    <Product>Exanima Mod Installer</Product>
+    <Description>Installs mods made with Exanima Creation Kit into a separate copy of the player's game.</Description>
+    <ApplicationManifest>..\Eck.Editor\app.manifest</ApplicationManifest>
+    <ApplicationIcon>..\Eck.Editor\Assets\icon.ico</ApplicationIcon>
+    <BuiltInComInteropSupport>false</BuiltInComInteropSupport>
+    <SatelliteResourceLanguages>ru;en</SatelliteResourceLanguages>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Desktop" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Eck.Core\Eck.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <AvaloniaResource Include="..\Eck.Editor\Assets\icon.ico" Link="Assets\icon.ico" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- the self-test's window kept off the user's screens (Avalonia 12 puts a far window back onto one) -->
+    <Compile Include="..\Eck.Editor\App\OffScreen.cs" Link="OffScreen.cs" />
+    <!-- the interface in English (0.9.60) -->
+    <Compile Include="..\Eck.Editor\App\Speaking.cs" Link="Speaking.cs" />
+  </ItemGroup>
+
+</Project>

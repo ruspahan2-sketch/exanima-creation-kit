@@ -1,0 +1,48 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>12</LangVersion>
+    <RootNamespace>Eck.Core</RootNamespace>
+    <Version>0.1.0</Version>
+    <Product>Exanima Creation Kit</Product>
+    <Description>ECK core: Exanima file formats (RPK, RFP, RFI, RFC), game detection, projects, playtest copies.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Eck.Core.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="BCnEncoder.Net" Version="2.3.0" />
+    <PackageReference Include="BsDiff" Version="1.1.0" />
+    <PackageReference Include="SharpGLTF.Toolkit" Version="1.0.7" />
+    <PackageReference Include="StbImageSharp" Version="2.30.16" />
+    <PackageReference Include="StbImageWriteSharp" Version="1.16.7" />
+  </ItemGroup>
+
+  <!-- The runtime module (ТЗ §14), built with MSVC by src/Eck.Runtime/build.bat: runtime\eck_runtime.dll beside every
+       program of the kit (editor, eck.exe, tests). Without the file the kit says the module is missing. -->
+  <ItemGroup Condition="Exists('..\Eck.Runtime\bin\eck_runtime.dll')">
+    <None Include="..\Eck.Runtime\bin\eck_runtime.dll" Link="runtime\eck_runtime.dll" CopyToOutputDirectory="PreserveNewest" />
+    <!-- the installer of mods is one file: a copy with abilities gets the module out of it -->
+    <EmbeddedResource Include="..\Eck.Runtime\bin\eck_runtime.dll" LogicalName="eck_runtime.dll" />
+    <EmbeddedResource Include="Fonts\RussianLetters.bin" LogicalName="RussianLetters.bin" />
+    <EmbeddedResource Include="Fonts\TitleLetters.bin" LogicalName="TitleLetters.bin" />
+    <EmbeddedResource Include="Language\GameWords.tsv" LogicalName="GameWords.tsv" />
+    <EmbeddedResource Include="Motions\Ready\*.emc" LogicalName="motion-%(Filename).emc" />
+    <EmbeddedResource Include="Language\EditorWords.tsv" LogicalName="EditorWords.tsv" />
+    <EmbeddedResource Include="Levels\Water.glsl" LogicalName="Water.glsl" />
+    <EmbeddedResource Include="Levels\WaterWaves.glsl" LogicalName="WaterWaves.glsl" />
+    <EmbeddedResource Include="Levels\Air.glsl" LogicalName="Air.glsl" />
+    <EmbeddedResource Include="Levels\Sky.glsl" LogicalName="Sky.glsl" />
+    <EmbeddedResource Include="Levels\Deep.glsl" LogicalName="Deep.glsl" />
+    <!-- (the open sources are without the sounds of water and without most of the movements: their authors do not let the files be given out by themselves, README.md) -->
+    <EmbeddedResource Include="Levels\WaterSounds.bin" LogicalName="WaterSounds.bin" Condition="Exists('Levels\WaterSounds.bin')" />
+    <EmbeddedResource Include="Levels\Floats.tsv" LogicalName="Floats.tsv" />
+    <EmbeddedResource Include="..\..\docs\licenses\RussianLetters-OFL-1.1.txt" LogicalName="RussianLetters.txt" />
+  </ItemGroup>
+
+</Project>

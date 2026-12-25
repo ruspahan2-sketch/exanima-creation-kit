@@ -1,0 +1,12 @@
+# the game's files and what is made of them never go here
+*.rpk
+*.rsg
+*.rcp
+*.rfp
+Exanima.exe
+bin/
+obj/
+dist/
+userdata/
+.vs/
+*.user

@@ -1,0 +1,4 @@
+/* The words of the shaders that the view of the editor has as well: one text for both, kept within the module (LookText of eck_air.c). */
+AIR RCDATA "..\\Eck.Core\\Levels\\Air.glsl"
+SKY RCDATA "..\\Eck.Core\\Levels\\Sky.glsl"
+DEEP RCDATA "..\\Eck.Core\\Levels\\Deep.glsl"
