@@ -69,10 +69,11 @@ public static class SlotsFile
 
     /// <param name="of">What is going to be played (<see cref="CopySaves.Arrange"/>); its grounds go along, so that a place tells when the ground of a level has changed since.</param>
     /// <param name="quick">The keys F5 and F9 of the kit's test copy are there: their save has a place of its own in the window.</param>
-    public static byte[] Write(SavesOf of, bool quick)
+    /// <param name="byMod">A player's copy: the items are in its menus while the mod <see cref="Mods.KitMods.Saves"/> is switched on.</param>
+    public static byte[] Write(SavesOf of, bool quick, bool byMod = false)
     {
         var t = new StringBuilder("eck-slots 1\n");
-        t.Append(CultureInfo.InvariantCulture, $"folder {FolderOf(of)}\nquick {(quick ? 1 : 0)}\n");
+        t.Append(CultureInfo.InvariantCulture, $"folder {FolderOf(of)}\nquick {(quick ? 1 : 0)}\n{(byMod ? "mod 1\n" : "")}");
         foreach (var (level, ground) in (of.Grounds ?? []).OrderBy(g => g.Key, StringComparer.Ordinal))
             t.Append(CultureInfo.InvariantCulture, $"ground {level} {GroundHash(ground):X8}\n");
         void Say(string what, string russian, string english) => t.Append($"say {what} {russian}\nen say {what} {english}\n");

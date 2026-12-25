@@ -183,13 +183,16 @@ public sealed class ModShelf
         return print != 0 ? print : 1;
     }
 
-    /// <summary>The copy has just been built of these: their files go onto the shelf, those that lay there before stay, switched off.</summary>
-    internal static ModShelf Fill(string copy, ModPlan plan, string? helper, int seconds)
+    /// <summary>
+    /// The copy has just been built of these: their files go onto the shelf, those that lay there before stay, switched off. <paramref name="wishes"/> — the player has chosen all of them, the kit's own too (the
+    /// installer, «Сборка игры»): one of those that he has left out is off as well (0.9.79). Not in the menu of the game: only what is built into the copy is asked for there.
+    /// </summary>
+    internal static ModShelf Fill(string copy, ModPlan plan, string? helper, int seconds, bool wishes = true)
     {
         var dir = Path.Combine(copy, Folder);
         Directory.CreateDirectory(dir);
         var shelf = Read(copy) ?? new ModShelf();
-        foreach (var m in shelf.Mods.Where(m => m.Way == ShelfWay.Rebuild))
+        foreach (var m in shelf.Mods.Where(m => m.Way == ShelfWay.Rebuild || wishes && m.Way == ShelfWay.Module))
             m.On = m.In = false;
         foreach (var p in plan.Mods)
         {
@@ -382,7 +385,7 @@ public sealed class ModShelf
             progress?.Report("Ставлю новые файлы на место…");
             Replace(dir);
             // (the closing of the game and its way to the menu are a wait for the player too)
-            var shelf = Fill(dir, plan, null, (int)Math.Ceiling(clock.Elapsed.TotalSeconds) + 6);
+            var shelf = Fill(dir, plan, null, (int)Math.Ceiling(clock.Elapsed.TotalSeconds) + 6, wishes: false);
             Log.Info("mod", $"Копия {dir} собрана заново за {clock.Elapsed.TotalSeconds:0.0} с: {(plan.Mods.Count > 0 ? string.Join(", ", plan.Mods.Select(m => m.Title)) : "без модов")}, отпечаток {shelf.Print:x8}");
             return built with { Directory = dir };
         }
@@ -393,8 +396,8 @@ public sealed class ModShelf
     }
 
     /// <summary>
-    /// A copy that is there already built anew of these mods (<see cref="GameBuild"/>): beside itself first, as by <see cref="Apply(ShelfBuild, IProgress{string}?)"/>. What else lies on its shelf stays there: a mod
-    /// that changes the game switched off, a wish of the module's as the player has it.
+    /// A copy that is there already built anew of these mods (<see cref="GameBuild"/>): beside itself first, as by <see cref="Apply(ShelfBuild, IProgress{string}?)"/>. What else lies on its shelf stays there,
+    /// switched off.
     /// </summary>
     public static ModInstallResult Anew(GameData game, IReadOnlyList<ModPackage> mods, string copy, ModInstallOptions options)
     {

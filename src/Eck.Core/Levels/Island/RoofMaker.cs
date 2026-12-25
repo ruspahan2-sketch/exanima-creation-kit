@@ -21,8 +21,6 @@ public sealed record RoofStyle(string Material, float Eave, float Slope = 0.62f,
     public RfcMaterial? Own { get; init; }
     /// <summary>Rocks and hollows of a hilltop, cm.</summary>
     public float Swell { get; init; }
-    /// <summary>One can stand on it.</summary>
-    public bool Solid { get; init; }
     /// <summary>The height of the ceiling under it, cm; 0 — a little under the eave.</summary>
     public float Ceiling { get; init; }
     /// <summary>What the ceiling is made of, and the model that carries it.</summary>
@@ -55,11 +53,7 @@ public static class RoofMaker
     /// The roof over some cells. <paramref name="beside"/> — cells of other houses: there the roof ends at the border. <paramref name="outside"/> — the middle of the bounds is put there (an open cell close
     /// by): the game gives a mesh to the room the middle of its bounds is in and draws it only with that room (FUN_100148280), and a roof belongs to the open.
     /// </summary>
-    /// <returns>
-    /// The roof and, where one can stand on it (a hilltop over a cellar), its lid: the ceiling as a node of its own that never goes. From above nobody sees it - it looks down only - but the sun does not come
-    /// through it into the dark when the roof has melted away [SEEN: a crypt in full sunlight without it, 24.12.2026].
-    /// </returns>
-    public static (RfcNode Node, RfcNode? Lid, List<RfcMaterial> Materials) Make(GameData game, string name, IReadOnlyCollection<(int Column, int Row)> cells, Func<int, int, bool> beside, Func<int, int, Vector3> corner,
+    public static (RfcNode Node, List<RfcMaterial> Materials) Make(GameData game, string name, IReadOnlyCollection<(int Column, int Row)> cells, Func<int, int, bool> beside, Func<int, int, Vector3> corner,
         Vector3 outside, RoofStyle style, Random random)
     {
         int c0 = cells.Min(c => c.Column) - 1, r0 = cells.Min(c => c.Row) - 1, w = (cells.Max(c => c.Column) - c0 + 2) * PerCell, h = (cells.Max(c => c.Row) - r0 + 2) * PerCell;
@@ -106,17 +100,6 @@ public static class RoofMaker
             float up = MathF.Min(d * Step * style.Slope, style.Most);
             float px = x * Step / 100f, pz = z * Step / 100f, inward = MathF.Min(1, d / 5f);
             float wave = MathF.Sin(px * 1.15f + a) * MathF.Sin(pz * 0.93f + b) * 0.6f + MathF.Sin(px * 2.3f + pz * 1.7f + c) * 0.4f;
-            if (style.Swell > 0)
-            {
-                // a hilltop: no waves and no ridges, only a rise from its edge and what noise makes
-                float qx = px * 100 + a * 900, qz = pz * 100 + b * 900, wide = 0;
-                for (int j = -9; j <= 9; j += 3)
-                    for (int i = -9; i <= 9; i += 3)
-                        wide += At(Math.Clamp(x + i, 0, w), Math.Clamp(z + j, 0, h)) / 49f;
-                float rise = style.Most * (1 - MathF.Exp(-wide * Step * style.Slope / style.Most)), hold = Math.Clamp((d - 2) / 6f, 0, 1);
-                // (its rim goes under the land round it, a metre before the wall it comes out)
-                return style.Eave + (d switch { 0 => -36, 1 => 4, _ => 20 }) + hold * (rise + style.Swell * IslandLevel.Rough(qx, qz, 1500, 131) + style.Sag * IslandLevel.Rough(qx, qz, 420, 132));
-            }
             return style.Eave + up - style.Sag * inward * (0.5f + 0.5f * wave);
         }
         float size = style.Size > 0 ? style.Size : GameMaterials.Of(style.Material)?.Size ?? GameMaterials.DefaultSize;
@@ -150,11 +133,8 @@ public static class RoofMaker
             int dp = At(p.X, p.Z), dq = At(q.X, q.Z), ds = At(s.X, s.Z);
             float ux = q.X - p.X, uz = q.Z - p.Z, vx = s.X - p.X, vz = s.Z - p.Z, det = ux * vz - uz * vx;
             float gx = ((dq - dp) * vz - (ds - dp) * uz) / det, gz = ((ds - dp) * ux - (dq - dp) * vx) / det;
-            // (on a hilltop the picture is bent by noise: its repeats make no rows)
-            SourceCorner Of((int X, int Z) t, int d) => style.Swell > 0 ? new(Point(t.X, t.Z, false), Uv((t.X * 0.92f + t.Z * 0.39f) * Step / size + 0.55f * IslandLevel.Rough(t.X * Step + a * 700, t.Z * Step, 1100, 133),
-                    (t.X * 0.39f - t.Z * 0.92f) * Step / size + 0.55f * IslandLevel.Rough(t.X * Step, t.Z * Step + b * 700, 1100, 134)), -1) :
-                new(Point(t.X, t.Z, false), MathF.Abs(gx) > MathF.Abs(gz) + 0.01f ? Uv((gx > 0 ? -t.Z : t.Z) * Step / size, d * along) : MathF.Abs(gz) > 0.01f ? Uv((gz > 0 ? t.X : -t.X) * Step / size, d * along)
-                    : Uv(t.X * Step / size, t.Z * Step / size), -1);
+            SourceCorner Of((int X, int Z) t, int d) => new(Point(t.X, t.Z, false), MathF.Abs(gx) > MathF.Abs(gz) + 0.01f ? Uv((gx > 0 ? -t.Z : t.Z) * Step / size, d * along)
+                : MathF.Abs(gz) > 0.01f ? Uv((gz > 0 ? t.X : -t.X) * Step / size, d * along) : Uv(t.X * Step / size, t.Z * Step / size), -1);
             model.Triangles.Add(new SourceTriangle(Of(p, dp), Of(q, dq), Of(s, ds), 0));
         }
         for (int z = 0; z < h; z++)
@@ -191,9 +171,6 @@ public static class RoofMaker
                 Edge(x + 1, z, (x + 1, z + 1), (x + 1, z));
             }
         // from below: boards over the rooms, the underside of the eaves
-        var roof = model;
-        if (style.Solid)
-            model = new SourceModel();
         int boards = model.Materials.Count;
         model.Materials.Add(new SourceMaterial { Name = style.Boards.Material });
         void Under(float x0, float z0, float x1, float z1, float y)
@@ -215,45 +192,16 @@ public static class RoofMaker
             for (int x = 0; x < w; x++)
                 if (covered[z * w + x] && !own.Contains((x / PerCell + c0, z / PerCell + r0)))
                     Under(x * Step, z * Step, (x + 1) * Step, (z + 1) * Step, style.Eave - style.Thick);
-        RfcNode? lid = null;
-        var more = new List<RfcMaterial>();
-        if (style.Solid)
-        {
-            // a border down to the tops of the walls, seen from inside only: a low sun does not look in under the lid
-            const float size1 = RfcGridChunk.CellSize, low = 236;
-            foreach (var (cc, cr) in cells)
-            {
-                float x0 = (cc - c0) * size1, z0 = (cr - r0) * size1, x1 = x0 + size1, z1 = z0 + size1;
-                foreach (var (nc, nr, ax, az, bx, bz) in new[] { (cc, cr - 1, x0, z0, x1, z0), (cc - 1, cr, x0, z1, x0, z0), (cc, cr + 1, x1, z1, x0, z1), (cc + 1, cr, x1, z0, x1, z1) })
-                {
-                    if (own.Contains((nc, nr)))
-                        continue;
-                    SourceCorner V(float x, float y, float z)
-                    {
-                        model.Positions.Add(origin + new Vector3(x, y, z));
-                        model.Uvs.Add(new Vector2(x + z, y) / style.Boards.Size);
-                        return new SourceCorner(model.Positions.Count - 1, model.Uvs.Count - 1, -1);
-                    }
-                    var (at, al, bl, bt) = (V(ax, over, az), V(ax, low, az), V(bx, low, bz), V(bx, over, bz));
-                    model.Triangles.Add(new SourceTriangle(at, al, bl, boards));
-                    model.Triangles.Add(new SourceTriangle(at, bl, bt, boards));
-                }
-            }
-            (lid, more) = Finish(game, model, "Lid" + name[4..], style with { Own = null }, 24);
-            Outside(lid, outside);
-            model = roof;
-        }
         foreach (var t in style.Turrets)
         {
             var at = corner(0, 0) + new Vector3(t.Column, 0, t.Row) * RfcGridChunk.CellSize;
             AddTower(model, t, at, style.Eave, size, random);
         }
-        if (!style.Solid)
-            LeanOut(model, outside);
-        var (node, records) = Finish(game, model, name, style, style.Swell > 0 ? 50 : 24);
-        node.Flags2 |= Fades | (style.Solid ? GameModel.Collides : 0);
+        LeanOut(model, outside);
+        var (node, records) = Finish(game, model, name, style, 24);
+        node.Flags2 |= Fades;
         Outside(node, outside);
-        return (node, lid, [.. records, .. more]);
+        return (node, records);
     }
 
     /// <summary>How deep under the ground the triangle of <see cref="LeanOut"/> lies.</summary>
@@ -264,11 +212,9 @@ public static class RoofMaker
     /// hangs on a room only as far as one looks into the room: a roof that hung on its house was seen through the door alone [SEEN: a town without roofs from its streets, 24.12.2026]. A triangle of a
     /// centimetre under the ground, as far on the other side as is needed, makes it the street's.
     /// </summary>
-    private static void LeanOut(SourceModel model, Vector3 to)
+    internal static void LeanOut(SourceModel model, Vector3 to)
     {
-        var (min, max) = (model.Positions.Aggregate(Vector3.Min), model.Positions.Aggregate(Vector3.Max));
-        static float Far(float lo, float hi, float want) => want > (lo + hi) / 2 ? 2 * want - lo : 2 * want - hi;
-        var at = new Vector3(Far(min.X, max.X, to.X), LeanDepth, Far(min.Z, max.Z, to.Z));
+        var at = LeanOf(model, to);
         int n = model.Positions.Count, k = model.Uvs.Count;
         // (its points lie inwards of the place, or the middle would go past it)
         float x = at.X > to.X ? -1.5f : 1.5f, z = at.Z > to.Z ? -1.5f : 1.5f;
@@ -278,9 +224,17 @@ public static class RoofMaker
         model.Triangles.Add(x * z > 0 ? new SourceTriangle(C(0), C(2), C(1), 0) : new SourceTriangle(C(0), C(1), C(2), 0));
     }
 
+    /// <summary>Where that triangle comes to lie.</summary>
+    internal static Vector3 LeanOf(SourceModel model, Vector3 to)
+    {
+        var (min, max) = (model.Positions.Aggregate(Vector3.Min), model.Positions.Aggregate(Vector3.Max));
+        static float Far(float lo, float hi, float want) => want > (lo + hi) / 2 ? 2 * want - lo : 2 * want - hi;
+        return new Vector3(Far(min.X, max.X, to.X), LeanDepth, Far(min.Z, max.Z, to.Z));
+    }
+
     private const string Stone = "wallstnmsb2", StoneHome = "gews_stnmsb.rfc";
 
-    private static (RfcNode Node, List<RfcMaterial> Records) Finish(GameData game, SourceModel model, string name, RoofStyle style, float smooth)
+    internal static (RfcNode Node, List<RfcMaterial> Records) Finish(GameData game, SourceModel model, string name, RoofStyle style, float smooth)
     {
         var used = model.Materials.Select(m => (m.Name, Record: m.Name == style.Material && style.Own != null ? style.Own : Record(game, m.Name, m.Name == Stone ? StoneHome : m.Name == style.Material ? style.Home : m.Name == style.Boards.Material ? style.Boards.Home : null))).ToList();
         var node = GameModel.Build(model, name, used, new GameModelOptions(Solid: false, SmoothAngle: smooth)).Nodes.First(n => n.Mesh != null);
@@ -303,7 +257,7 @@ public static class RoofMaker
     /// The middle of the bounds goes to an open cell close by, the bounds grow to hold the mesh from there: the game gives a mesh to the room that place is in and draws it only with that room
     /// (FUN_100148280), and a roof belongs to the street. The module puts the true ones back when the level is there.
     /// </summary>
-    private static void Outside(RfcNode node, Vector3 outside)
+    internal static void Outside(RfcNode node, Vector3 outside)
     {
         var (min, max) = (node.BoundsCenter - node.BoundsHalf, node.BoundsCenter + node.BoundsHalf);
         node.BoundsCenter = outside with { Y = node.BoundsCenter.Y };

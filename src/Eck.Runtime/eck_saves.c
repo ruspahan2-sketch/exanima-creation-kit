@@ -12,6 +12,7 @@
 #include <windows.h>
 #include <stdio.h>
 #include "eck_game.h"
+#include "eck_mend.h"
 
 #define STATE 0x4EFF70        /* 3 — in the game, 5 — «You have died», 0 — a black screen between them */
 #define MODE 0x2B7540         /* 4 — the story */
@@ -98,7 +99,7 @@ int SavesWrite(BYTE *player)
     if (!Playing(player) || U32AT(GAME(STATE), 0) != 3 || F32AT(player, 0xD5C) < 0.01f || *GAME(NOT_WRITTEN))
         return 0;
     InterlockedIncrement(pauses);
-    Sleep(13);
+    WorldStands();
     __try
     {
         ((PlainFn)GAME(0x1395D0))();
@@ -122,8 +123,8 @@ int SaveNow(BYTE *player)
     if (!Playing(player) || U32AT(GAME(STATE), 0) != 3 || F32AT(player, 0xD5C) < 0.01f)
         return 0;
     InterlockedIncrement(pauses);
-    /* the step of the world that is being made ends (the game waits as long before it takes a character out of the world, FUN_100125270) */
-    Sleep(13);
+    /* the step of the world that is being made ends */
+    WorldStands();
     __try
     {
         ((FlagFn)GAME(0x181DD0))(0);
@@ -146,7 +147,7 @@ static void Opens(void)
     volatile LONG *pauses = (volatile LONG *)GAME(PAUSES);
     if (*pauses < 1)
         InterlockedIncrement(pauses);
-    Sleep(13);
+    WorldStands();
     ((PlainFn)GAME(0x1258D0))();
     ((FlagFn)GAME(0x126B40))(0);
     ((FlagFn)GAME(0x126B40))(4);

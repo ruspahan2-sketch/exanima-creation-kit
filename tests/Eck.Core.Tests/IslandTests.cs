@@ -288,7 +288,13 @@ public class IslandTests(IslandOnce once, ITestOutputHelper output) : IClassFixt
         var lines = Encoding.ASCII.GetString(OpenLevels.Text([("exanima01.rfc", m.Isle.Level)])!).Split('\n', StringSplitOptions.RemoveEmptyEntries);
         Assert.Equal("eck-open 2", lines[0]);
         Assert.Contains("open exanima01", lines);
-        var roofs = lines.Where(l => l.StartsWith("roof exanima01 Roof")).ToList();
+        // (what grows on the hill over the crypt is a roof of its own, over the same halls)
+        var roofs = lines.Where(l => l.StartsWith("roof exanima01 Roof") && !l.Split(' ')[2].EndsWith('b')).ToList();
+        var greens = Assert.Single(lines, l => l.StartsWith("roof exanima01 Roof") && l.Split(' ')[2].EndsWith('b'));
+        var hill = Assert.Single(roofs, l => l.Contains(" over "));
+        Assert.EndsWith($" over {Eck.Core.Levels.Island.HillMaker.Ceiling:0}", hill);
+        Assert.Equal(hill.Split(' ')[2] + "b", greens.Split(' ')[2]);
+        Assert.Equal(hill.Split(' ')[9..], greens.Split(' ')[9..]);
         var houses = m.Isle.Maker.Pieces.Where(p => p.Name != "Башня").ToList();
         Assert.Equal(houses.Count, roofs.Count);
         Assert.Equal(m.Isle.Maker.Pieces.Count - houses.Count, lines.Count(l => l.StartsWith("roof exanima01 Tower")));
@@ -301,12 +307,90 @@ public class IslandTests(IslandOnce once, ITestOutputHelper output) : IClassFixt
         var rooms = PieceSource.Rooms(m.Level.Grid!);
         int RoomOf(float x, float z) => rooms[(int)(MathF.Floor(z / Cell) + IslandLevel.Cells / 2) * IslandLevel.Cells + (int)MathF.Floor(x / Cell) + IslandLevel.Cells / 2];
         int street = RoomOf(m.Isle.Start.Feet.X, m.Isle.Start.Feet.Z);
-        foreach (var node in m.Level.Nodes.Where(n => n.Name.Text.StartsWith("Roof") && n.Mesh?.PositionStream != null && (n.Flags2 & Eck.Core.Models.GameModel.Collides) == 0))
+        foreach (var node in m.Level.Nodes.Where(n => n.Name.Text.StartsWith("Roof") && n.Mesh?.PositionStream != null))
         {
             var points = Enumerable.Range(0, node.Mesh!.PositionStream!.Count).Select(node.Mesh.PositionStream.Vec3).ToList();
             var middle = (points.Aggregate(Vector3.Min) + points.Aggregate(Vector3.Max)) / 2;
             Assert.True(RoomOf(middle.X, middle.Z) == street, $"{node.Name.Text}: середина в клетке {CellOf(middle)}");
         }
+    }
+
+    [Fact]
+    public void A_hill_goes_over_the_cells_between_the_rooms_too()
+    {
+        // a ring with nothing in its middle, a bay between two rooms; the nook of a corner stays outside
+        (int, int)[] ring = [(1, 1), (2, 1), (3, 1), (1, 2), (3, 2), (1, 3), (2, 3), (3, 3)];
+        Assert.Equal(ring.Append((2, 2)).Order(), HillMaker.Filled(ring).Order());
+        (int, int)[] bay = [(1, 1), (1, 2), (1, 3), (2, 1), (2, 3), (3, 1)];
+        Assert.Equal(bay.Append((2, 2)).Order(), HillMaker.Filled(bay).Order());
+        // what is filled may make a bay of its neighbour
+        (int, int)[] deep = [(1, 1), (1, 2), (1, 3), (2, 1), (2, 3), (3, 1), (3, 3)];
+        Assert.Equal(deep.Concat([(2, 2), (3, 2)]).Order(), HillMaker.Filled(deep).Order());
+    }
+
+    /// <summary>The user's point 89: one fell through the hill over the crypt, was stopped by stones that stood out of it, fell into pits between the halls.</summary>
+    [SkippableFact]
+    public void One_hill_lies_over_the_crypt_without_pits_and_higher_than_any_of_its_stones()
+    {
+        var m = once.Get();
+        var crypt = m.Isle.Maker.Pieces.Single(p => p.Name == "Склеп");
+        var cells = crypt.Cells.Values.ToHashSet();
+        var filled = HillMaker.Filled(cells);
+        var node = m.Level.Nodes.Single(n => n.Name.Text.StartsWith("Roof") && (n.Flags2 & Eck.Core.Models.GameModel.Collides) != 0);
+        var points = Enumerable.Range(0, node.Mesh!.PositionStream!.Count).Select(node.Mesh.PositionStream.Vec3).ToArray();
+        var of = node.Mesh.List(node.Mesh.PositionStream.ListId)!.Indices;
+        // (the game looks for what one stands on within the box of the mesh)
+        Assert.All(points, p => Assert.True(MathF.Abs(p.X - node.BoundsCenter.X) <= node.BoundsHalf.X + 0.1f && MathF.Abs(p.Y - node.BoundsCenter.Y) <= node.BoundsHalf.Y + 0.1f && MathF.Abs(p.Z - node.BoundsCenter.Z) <= node.BoundsHalf.Z + 0.1f));
+        var turf = new List<(Vector3 A, Vector3 B, Vector3 C)>[IslandLevel.Cells * IslandLevel.Cells];
+        for (int t = 0; t + 2 < node.Mesh.Triangles.Length; t += 3)
+        {
+            var (a, b, c) = (points[of[node.Mesh.Triangles[t]]], points[of[node.Mesh.Triangles[t + 1]]], points[of[node.Mesh.Triangles[t + 2]]]);
+            if (a.Y < 0)
+                continue;
+            for (int r = (int)MathF.Floor(MathF.Min(a.Z, MathF.Min(b.Z, c.Z)) / Cell) + 32; r <= (int)MathF.Floor(MathF.Max(a.Z, MathF.Max(b.Z, c.Z)) / Cell) + 32; r++)
+                for (int k = (int)MathF.Floor(MathF.Min(a.X, MathF.Min(b.X, c.X)) / Cell) + 32; k <= (int)MathF.Floor(MathF.Max(a.X, MathF.Max(b.X, c.X)) / Cell) + 32; k++)
+                    (turf[r * IslandLevel.Cells + k] ??= []).Add((a, b, c));
+        }
+        float? High(float x, float z)
+        {
+            float? best = null;
+            foreach (var (a, b, c) in turf[((int)MathF.Floor(z / Cell) + 32) * IslandLevel.Cells + (int)MathF.Floor(x / Cell) + 32] ?? [])
+            {
+                float area = (b.X - a.X) * (c.Z - a.Z) - (c.X - a.X) * (b.Z - a.Z);
+                if (MathF.Abs(area) < 1)
+                    continue;
+                float u = ((x - a.X) * (c.Z - a.Z) - (c.X - a.X) * (z - a.Z)) / area, v = ((b.X - a.X) * (z - a.Z) - (x - a.X) * (b.Z - a.Z)) / area;
+                if (u >= -1e-3f && v >= -1e-3f && u + v <= 1.001f && a.Y + (b.Y - a.Y) * u + (c.Y - a.Y) * v is var y && (best == null || y > best))
+                    best = y;
+            }
+            return best;
+        }
+        var doors = crypt.Doorways.Select(d => m.Isle.Maker.Middle(d.Column, d.Row) + TestFacilityLevel.Outward(d.Side) * (Cell / 2)).ToList();
+        Assert.Single(doors);
+        foreach (var (c, r) in filled)
+            for (float dz = 25; dz < Cell; dz += 50)
+                for (float dx = 25; dx < Cell; dx += 50)
+                {
+                    float x = (c - 32) * Cell + dx, z = (r - 32) * Cell + dz, edge = Enumerable.Range(-1, 3).SelectMany(j => Enumerable.Range(-1, 3).Select(i => (c + i, r + j))).Where(n => !filled.Contains(n))
+                        .Select(n => Vector2.Distance(new Vector2(x, z), Vector2.Clamp(new Vector2(x, z), new Vector2((n.Item1 - 32) * Cell, (n.Item2 - 32) * Cell), new Vector2((n.Item1 - 31) * Cell, (n.Item2 - 31) * Cell)))).DefaultIfEmpty(Cell).Min();
+                    // (the arch of the door stands out of it)
+                    if (doors.Any(d => MathF.Abs(d.X - x) < 60 && MathF.Abs(d.Z - z) < 160))
+                        continue;
+                    var high = High(x, z);
+                    Assert.True(high > (edge > 290 ? HillMaker.ArchTop + 12 : HillMaker.WallTop + 12), $"клетка {c}, {r}, место {x} {z}: {high}, до края {edge:0}");
+                }
+        // whatever of the halls stands in them is lower
+        foreach (var f in m.Isle.Maker.Furniture.Where(f => CellOf(f.Position) is var at && cells.Contains(at)))
+        {
+            var lib = m.Game.ReadModel(new AssetPath("Objlib.rpk", f.Name.Text));
+            foreach (var part in lib.Nodes.Where(n => n.Parent == 0 && n.Mesh?.PositionStream != null))
+                foreach (var p in Enumerable.Range(0, part.Mesh!.PositionStream!.Count).Select(i => Vector3.Transform(part.Mesh.PositionStream.Vec3(i), f.LocalMatrix)))
+                    if (p.Y > HillMaker.WallTop && High(p.X, p.Z) is { } over)
+                        Assert.True(p.Y < over - 2, $"{f.Name.Text} {f.Position}: {p.Y:0} и дёрн {over:0}");
+        }
+        // under a hill there is a ceiling over every hall, and earth behind the holes of the walls
+        Assert.Single(m.Level.Nodes, n => n.Name.Text.StartsWith("Lid"));
+        Assert.Single(m.Level.Nodes, n => n.Name.Text.StartsWith("Soil"));
     }
 
     [SkippableFact]

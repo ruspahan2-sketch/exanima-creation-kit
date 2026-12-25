@@ -79,10 +79,13 @@ public sealed class InstallerSelfTest(InstallerWindow window, string dir)
             await Task.Run(() => ModBuilder.Build(game, project.Id, new ModInfo("Стартовая комната", "ECK", "1.0",
                 "Новая игра начинается в стартовой комнате редактора."), content, file));
         }
-        if (window.Mods.Count == 0)
+        // what every copy had before is there as mods from the beginning
+        bool usual = KitMods.Usual.All(f => window.Mods.Any(m => ModShelf.FeatureOf(m.Manifest) == f));
+        Check("сетевая игра, сохранение и загрузка — отдельные моды, они в списке сразу", usual && window.Plan is { CanInstall: true }, string.Join(" | ", window.Mods.Select(m => m.Title)));
+        if (window.Mods.All(m => ModShelf.FeatureOf(m.Manifest) != null))
             window.AddMod(file);
         await Wait(0.2);
-        var mod = window.Mods.FirstOrDefault();
+        var mod = window.Mods.FirstOrDefault(m => ModShelf.FeatureOf(m.Manifest) == null);
         Check("мод добавлен и проверен: подходит к игре", mod != null && window.Plan is { CanInstall: true },
             mod == null ? "не открылся: " + window.Status.Text
                 : $"{mod.Title}, {mod.Size:N0} байт: {string.Join(" | ", mod.Lines)}; " +
@@ -91,10 +94,11 @@ public sealed class InstallerSelfTest(InstallerWindow window, string dir)
             return;
 
         // the views of the kit are a mod of their own, and the installer has it in itself
-        bool views = window.AddKitMod(KitMods.Views) && window.Mods.Count == 2 && window.Plan is { CanInstall: true };
+        int listedBefore = window.Mods.Count;
+        bool views = window.AddKitMod(KitMods.Views) && window.Mods.Count == listedBefore + 1 && window.Plan is { CanInstall: true };
         window.GetLogicalDescendants().OfType<Button>().Where(b => b.Content as string == "✕").Last().RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         await Wait(0.1);
-        Check("виды из-за плеча и из глаз — мод самого установщика: встаёт рядом и убирается", views && window.Mods is [var left] && left == mod, $"{window.Mods.Count} в списке; {window.Status.Text}");
+        Check("виды из-за плеча и из глаз — мод самого установщика: встаёт рядом и убирается", views && window.Mods.Count == listedBefore && window.Mods.All(m => ModShelf.FeatureOf(m.Manifest) != KitMods.Views), $"{window.Mods.Count} в списке; {window.Status.Text}");
 
         // the copy: on the game's drive (hard links), inside the self-test folder
         var copy = Path.Combine(dir, "copy");
@@ -109,7 +113,7 @@ public sealed class InstallerSelfTest(InstallerWindow window, string dir)
         await Until(() => window.Busy, 2);
         bool done = await Until(() => !window.Busy, 300);
         var info = ModInstaller.ReadCopy(copy);
-        Check("«Установить» → копия игры с модом", done && info?.Mods.Count == 1 && window.Status.Foreground != null,
+        Check("«Установить» → копия игры с модом", done && info?.Mods.Count == 1 + KitMods.Usual.Count && window.Status.Foreground != null,
             $"{window.Status.Text}");
         if (info == null)
             return;
@@ -131,7 +135,7 @@ public sealed class InstallerSelfTest(InstallerWindow window, string dir)
             $"Resource.rpk игры {gamePackage.Length:N0} байт, {gamePackage.LastWriteTimeUtc:u}");
 
         var shelf = ModShelf.Read(copy);
-        Check("мод лежит в папке Mods копии, включён и стоит: его переключают в меню игры", shelf?.Mods is [{ On: true, In: true } one] && File.Exists(Path.Combine(copy, ModShelf.Folder, one.File)) && shelf.Print != 0,
+        Check("мод лежит в папке Mods копии, включён и стоит: его переключают в меню игры", shelf?.Mods.SingleOrDefault(m => m.Feature == null) is { On: true, In: true } one && KitMods.Usual.All(f => shelf.Mods.Any(m => m.Feature == f && m is { On: true, In: true })) && File.Exists(Path.Combine(copy, ModShelf.Folder, one.File)) && shelf.Print != 0,
             $"{shelf?.Mods.Count} в списке, отпечаток {shelf?.Print:x8}; программа сборки: {shelf?.Helper ?? "нет (установщик разработчика)"}");
         bool offered = File.Exists(Path.Combine(copy, Eck.Core.Playtest.TogetherFile.FileName));
         Check("в главном меню копии есть сетевая игра", offered, offered ? Eck.Core.Playtest.TogetherFile.FileName : "файла сети нет");
@@ -167,7 +171,8 @@ public sealed class InstallerSelfTest(InstallerWindow window, string dir)
         }
         string? own = Of(copy), games = Of(game.Install.Directory);
         shelf = ModShelf.Read(copy);
-        Check("«Установить» без модов → игра как есть, прежний мод остался на полке выключенным", may && own != null && own == games && shelf is { Print: 0, Mods: [{ On: false, In: false }] }, $"{window.Status.Text}");
+        Check("«Установить» без модов → игра как есть, прежние моды остались на полке выключенными", may && own != null && own == games && shelf is { Print: 0, Mods.Count: 3 } && shelf.Mods.All(m => m is { On: false, In: false }),
+            $"{window.Status.Text} {string.Join(" | ", shelf?.Mods.Select(m => $"{m.Title} {(m.On ? "включён" : "выключен")}") ?? [])}");
 
         window.RemoveCopy(copy, keepSaves: false);
         await Wait(0.2);

@@ -135,9 +135,10 @@
 --look: два числа через запятую (x,z) — куда смотрит персонаж, например 0,-1	--look: two numbers separated by commas (x,z) — where the character looks, for example 0,-1
 --money <медных> — сколько у героя в начале новой игры	--money <coppers> — how much the character has when a new game begins
 --motion — одно, --all — все 369 движений игры на одном теле	--motion — one, --all — all 369 motions of the game on one body
+--no-saves — без них); --helper — установщик одним	--no-saves — without them); --helper — the installer as
 --no-words — без перевода)	--no-words — without translation)
 --out — записать файл уровня для просмотра	--out — write a level file for viewing
---plain — копия без модов: игра как есть, с	--plain — a copy without mods: the game as it is, with
+--plain — копия без других модов: игра как есть.	--plain — a copy without other mods: the game as it is.
 --requires — мод, без которого этот не ставится	--requires — the mod this one cannot be installed without
 --runtime — с модулем игры: она на русском, язык — в её	--runtime — with the game module: the game is in Russian, the language is in its
 --select — выбранные записи; изменённый уровень	--select — the chosen entries; the changed level
@@ -363,8 +364,8 @@ Zombie01: робкий, медленно злится, без умения	Zombi
 [--chase-still <м>] [--chase-moving <м>] [--reset]	[--chase-still <m>] [--chase-moving <m>] [--reset]
 [--description <текст>] [--start-room [--opponent]] [--requires <мод.eckmod>]... [--no-check]	[--description <text>] [--start-room [--opponent]] [--requires <mod.eckmod>]... [--no-check]
 [--opening ШxВ[xОт пола]] [--round] [--material <имя>] [--top <имя>] [--name <название>]	[--opening WxH[xFrom floor]] [--round] [--material <name>] [--top <name>] [--name <name>]
-[--start-room [--opponent]] [--no-views] [--window] [--run] [--helper <установщик.exe>]	[--start-room [--opponent]] [--no-views] [--window] [--run] [--helper <installer.exe>]
 [--strength <ч>] [--softness <ч>] | game	[--strength <n>] [--softness <n>] | game
+[--window] [--run] [--helper <установщик.exe>]	[--window] [--run] [--helper <installer.exe>]
 balance, stiffness, grip, reach): F5 и мод	balance, stiffness, grip, reach): F5 and the mod
 charroles.rdb: оглавление не сходится	charroles.rdb: the table of contents does not add up
 charroles.rdb: роль {0} за пределами данных	charroles.rdb: role {0} is outside the data
@@ -418,7 +419,7 @@ eck mod build | info | install | game | kit | list | switch | apply | remove. С
 eck mod game <проект> <папка> [ещё.eckmod]... [--name <название>] [--author <автор>] [--version <версия>]	eck mod game <project> <folder> [more.eckmod]... [--name <name>] [--author <author>] [--version <version>]
 eck mod info <файл.eckmod> [нужные моды.eckmod]...	eck mod info <file.eckmod> [required mods.eckmod]...
 eck mod install <папка> <файл.eckmod>... [--window] [--run] [--plain] [--helper <установщик.exe>]	eck mod install <folder> <file.eckmod>... [--window] [--run] [--plain] [--helper <installer.exe>]
-eck mod kit <папка>                       файлы модов самого комплекта: виды из-за плеча и из	eck mod kit <folder>                      files of the kit's own mods: the views over the shoulder and out of
+eck mod kit <папка>                       файлы модов самого комплекта: сетевая игра,	eck mod kit <folder>                      the files of the kit's own mods: multiplayer,
 eck mod list <папка>                      моды, которые знает копия: включён ли, стоит ли;	eck mod list <folder>                     the mods the copy knows: whether each is on, whether it is built in;
 eck mod remove <папка> [--delete-saves]   удалить копию с модами (сохранения остаются,	eck mod remove <folder> [--delete-saves]  delete the copy with mods (saves stay,
 eck mod switch <папка> <мод> on|off       включить или выключить (как в меню «Моды» игры)	eck mod switch <folder> <mod> on|off      switch it on or off (as the menu “Mods” of the game does)
@@ -1121,7 +1122,9 @@ x z радиус; paint x z радиус "Mat Rock"; water x z радиус гл
 «Проект → Проверить проект»: все строки проверки, и то, что в порядке	“Project → Check project”: all check lines, including those that are fine
 «Сама, когда бьют» — для блока «Закрыться руками»: поставьте его первым.	“By itself, when struck at” is for the block “Cover with the hands”: put it first.
 «Своё место» — где она стояла, когда игрок пришёл в уровень.	“Own place” is where it stood when the player entered the level.
+«Сетевая игра» в главном меню: создать игру или войти к другу по адресу, до четырёх игроков, дома или через интернет. Мод нужен каждому, кто играет вместе; остальные моды у всех — одинаковые.	“Multiplayer” in the main menu: host a game or join a friend's by its address, up to four players, at home or over the internet. Everybody who plays needs this mod; the other mods have to be the same for all.
 «Слушать» играет его — так его получит игра (F5) и мод: везде, где игра играет этот звук. «Вернуть звук игры» убирает его.	“Listen” plays it — this is how the game (F5) and the mod will get it: everywhere the game plays this sound. “Restore game sound” removes it.
+«Сохранить» и «Загрузить» в меню игры: десять мест с картинкой, уровнем и временем. Перед загрузкой то, что было, откладывается само. Сохранения остаются, и когда мод выключен.	“Save” and “Load” in the menu of the game: ten places with a picture, the level and the time. Before loading, what you had is put aside by itself. The saves stay when the mod is off.
 «Существо уровня» или	“Level creature” or
 «вкл» — ручка {0}	“on” — handle {0}
 «выкл» — ручка {0}	“off” — handle {0}
@@ -1333,7 +1336,7 @@ x z радиус; paint x z радиус "Mat Rock"; water x z радиус гл
 В базе существ уровня нет записей, которые комплект умеет ставить.	The level’s creature database has no records the kit can place.
 В базе существ уровня нет ни одной записи, из которой можно сделать новое существо.	The level's creature base has no entry to make a new creature from.
 В базе существ уровня нет шаблона {0}	The level’s creature database has no template {0}
-В главном меню этой копии есть «Сетевая игра» — играть вдвоём, втроём, вчетвером — и «Моды»: включать и выключать их можно прямо в игре.	The first menu of this copy has “Multiplayer” — for two, three or four players — and “Mods”: they can be switched on and off in the game itself.
+В главном меню этой копии есть «Моды»: включать и выключать их можно прямо в игре. Сетевая игра, сохранение и загрузка — тоже моды, они уже в списке; лишний уберите крестиком.	The main menu of this copy has “Mods”: they are switched on and off in the game itself. Multiplayer, saving and loading are mods too, they are in the list already; take out with the cross what you do not want.
 В готовом острове нет уровня	The island that was made has no level
 В группе «{0}» нет объектов.	Group “{0}” has no objects.
 В группу «{0}» добавлено: {1}.	Added to group “{0}”: {1}.
@@ -1566,7 +1569,7 @@ x z радиус; paint x z радиус "Mat Rock"; water x z радиус гл
 Видит, как другой тяжело упал.	Sees another fall hard.
 Виды из-за плеча и из глаз	Views: over the shoulder, out of the eyes
 Виды из-за плеча и из глаз: клавиша G и меню игры; включается и выключается в меню «Моды»	Views over the shoulder and out of the eyes: the key G and the menu of the game; switched on and off in the menu "Mods"
-Видя летящую в голову ногу, откидывается и ныряет под неё. От подсечки не спасает.	Seeing a leg fly at the head, he leans back and ducks under it. No help against a sweep.
+Видя летящую в голову ногу, приседает под неё и уходит в сторону. От подсечки не спасает.	Seeing a leg fly at the head, duck under it and slip aside. No help against a sweep.
 Вижу жетон. Проходи.	I see the token. Go on.
 Вилка	Fork
 Вилы	Pitchfork
@@ -2056,6 +2059,7 @@ x z радиус; paint x z радиус "Mat Rock"; water x z радиус гл
 Другая вещь игры как пропуск: её номер, например G231 (номера — под плитками «Библиотеки» и в свойствах вещи). 0 — без пропуска. Enter — взять	Another game item as the pass: its number, for example G231 (numbers are under the “Library” tiles and in the item's properties). 0 — no pass. Enter — apply
 Другая запись базы существ этого уровня: облик, вещи и роли — её	Another record of this level’s creature database: look, items and roles come from it
 Другие слова на том же месте: он скажет первые, у которых выполнено условие «Если», — дайте его им; эти останутся на случай, когда оно не выполнено	Other words in the same place: he says the first whose “If” condition holds — give it to them; these stay for when it does not hold
+Других модов пока нет. Можно поставить и так: игра будет как есть, только с тем, что в списке.	No other mods so far. You can install it like this: the game will be as it is, with only what is in the list.
 Другое	Other
 Другое событие	Another event
 Другой диск: пакеты игры будут скопированы — около {0}. Чтобы не тратить место, выберите папку на диске {1}.	Another drive: the game's packages will be copied — about {0}. To save space choose a folder on drive {1}.
@@ -3058,7 +3062,6 @@ x z радиус; paint x z радиус "Mat Rock"; water x z радиус гл
 Модель сохранена: {0} ({1} вершин, {2} треугольников)	Model saved: {0} ({1} vertices, {2} triangles)
 Модель тяжёлая: {0} треугольников (обстановка игры — обычно до 3 000)	The model is heavy: {0} triangles (game scenery is usually up to 3,000)
 Модель: {0}	Model: {0}
-Модов пока нет. Можно поставить и без них: игра будет как есть, с сетевой игрой.	No mods yet. It can be installed without them too: the game as it is, with multiplayer.
 Модов: {0}; отпечаток для сетевой игры {1}{2}{3}	Mods: {0}; print for multiplayer {1}{2}{3}
 Модуль игры НЕ загружен: {0}{1}.	Game module NOT loaded: {0}{1}.
 Модуль игры включился (код игры сверен в {0} местах), персонажа в игре он не застал.	The game module switched on (game code checked in {0} places), but found no character in the game.
@@ -4652,6 +4655,9 @@ x z радиус; paint x z радиус "Mat Rock"; water x z радиус гл
 Середина	Middle
 Середина выбранных: x {0}, y {1}, z {2} (см) — здесь стоят ручки	Center of the selection: x {0}, y {1}, z {2} (cm) — the handles are here
 Серп	Sickle
+Сетевая игра	Multiplayer
+Сетевая игра, сохранение и загрузка — моды	Multiplayer, saving and loading are mods of the kit
+Сетевая игра: до четырёх игроков, из главного меню; включается и выключается в меню «Моды»	Multiplayer: up to four players, from the main menu; switched on and off in the menu “Mods”
 Сетевое описание сохранено: {0}	Network description saved: {0}
 Сетевое описание уровня	Network description of the level
 Сетевое описание уровня (ТЗ §16.4)	Network description of the level (spec §16.4)
@@ -4919,6 +4925,8 @@ x z радиус; paint x z радиус "Mat Rock"; water x z радиус гл
 Состояние сборки (внизу)	Build status (bottom)
 Состояние: {0}. Синхронизация: {1}. Появление: {2}.	State: {0}. Sync: {1}. Appearance: {2}.
 Сохранение {0} не прочитано: {1}	The save {0} could not be read: {1}
+Сохранение и загрузка	Saving and loading
+Сохранение и загрузка: десять мест в меню игры; включается и выключается в меню «Моды»	Saving and loading: ten places in the menu of the game; switched on and off in the menu “Mods”
 Сохранение играли в {0}: он снова вместо {1}	The save was played in {0}: it is in place of {1} again
 Сохранение игры	Game save
 Сохранения	Saves
@@ -6155,6 +6163,7 @@ x z радиус; paint x z радиус "Mat Rock"; water x z радиус гл
 вид формы	shape kind
 вид — как у исходного	look — like the original
 видно на {0} м	seen for {0} m
+виды из-за плеча и из глаз; --no-… — без них) и	the views; --no-… — without them) and
 виды ресурсов	resource kinds
 висит на связях (дверь, петля, цепь) — такое не роняется	hangs on links (door, hinge, chain) — such a thing cannot be dropped
 вкл	on
@@ -6216,7 +6225,6 @@ x z радиус; paint x z радиус "Mat Rock"; water x z радиус гл
 где можно ходить: до какой высоты, сколько пола,	where one can walk: up to what height, how much floor,
 главная цель	main target
 гладкий шрифт Tenor Sans (так выбрано в «Вид»)	smooth font Tenor Sans (as chosen in “View”)
-глаз — отдельный мод, его можно раздавать	the eyes are a mod of its own that may be given to anybody
 глянец (G)	gloss (G)
 год	a year
 голова	head
@@ -6292,6 +6300,7 @@ x z радиус; paint x z радиус "Mat Rock"; water x z радиус гл
 держать щит, начиная удар	keep the shield up while beginning a blow
 держит обе перед собой, как «Барьер»	holds both in front, like “Barrier”
 дерётся с врагами	fights foes
+десять мест в меню игры	ten places in the menu of the game
 деталей нет	no parts
 деталь оружия: ComponentTex/<имя>d (догадка для просмотра)	weapon part: ComponentTex/<name>d (a guess for the preview)
 длина {0} см (в игре {1}),	length {0} cm (in the game {1}),
@@ -6305,6 +6314,7 @@ x z радиус; paint x z радиус "Mat Rock"; water x z радиус гл
 для оформления редактора; русские буквы есть	for the editor's styling; it has Russian letters
 до {0}	up to {0}
 до {0} м (спящее — до {1} м), только при прямой видимости и разнице высот до 1,5 м.	up to {0} m (asleep — up to {1} m), only in line of sight and with a height difference up to 1.5 m.
+до четырёх игроков, из главного меню	up to four players, from the main menu
 добавить к выбранным или убрать	add to the selection or remove
 дождь	rain
 дозор, бродит	on patrol, wanders
@@ -6323,6 +6333,7 @@ x z радиус; paint x z радиус "Mat Rock"; water x z радиус гл
 древковое	polearm
 друг	friend
 другая тема: это продолжение	another topic: this is a continuation
+других модов — отдельная игра; та же папка второй	other mods — a game of its own; the same folder a second
 других событий в уровне нет	there are no other events in the level
 другое	other
 другой базы	other-database
@@ -6456,7 +6467,6 @@ x z радиус; paint x z радиус "Mat Rock"; water x z радиус гл
 из копии убрано: {0}/{1}	removed from the copy: {0}/{1}
 из положения лёжа	from lying
 из-за плеча	over the shoulder
-из-за плеча и из глаз (--no-views — без них) и других	over the shoulder and out of the eyes (--no-views — without them) and other
 изменено вами	changed by you
 изменено: {0}	changed: {0}
 изменить поле предмета в проекте (game — как в	change an item's field in the project (game — as in the
@@ -6534,6 +6544,7 @@ x z радиус; paint x z радиус "Mat Rock"; water x z радиус гл
 кисть земли меньше и больше	the brush of the ground smaller and larger
 кисть земли: холмы, трава, камни, вода, дыры — держать левую кнопку; Ctrl — наоборот; Esc — выключить	the brush of the ground: hills, grass, stones, water, holes — hold the left button; Ctrl — the other way round; Esc — off
 кисть стен и пола: левая кнопка — пол, стены, проёмы; Ctrl — стереть; Esc — выключить	wall and floor brush: left button — floor, walls, openings; Ctrl — erase; Esc — turn off
+клавиша G в игре	the key G in the game
 кладбище	graveyard
 кладка	masonry
 кладка светлая	light masonry
@@ -6571,6 +6582,8 @@ x z радиус; paint x z радиус "Mat Rock"; water x z радиус гл
 комплект	the kit
 комплект запущен как 32-битная программа	the kit is running as a 32-bit program
 комплект от {0}{1}	kit from {0}{1}
+комплекта (сетевая игра, сохранение и загрузка,	the kit's mods (multiplayer, saving and loading,
+комплекта, встают в каждую копию (--no-network,	and go into every copy (--no-network,
 компьютер {0}	computer {0}
 конец разговора	end of talk
 контрольная точка	checkpoint
@@ -6677,11 +6690,10 @@ x z радиус; paint x z радиус "Mat Rock"; water x z радиус гл
 мод «{0}»	mod “{0}”
 мод для игроков: только разница с файлами игры	a mod for players: only the difference from the game files
 мод не собрать: {0}	the mod cannot be built: {0}
-мод самого комплекта, он уже здесь: клавиша G в игре	a mod of the kit itself, it is here already: the key G in the game
+мод самого комплекта, он уже здесь: {0}	a mod of the kit's own, it is here already: {0}
 модель	model
 модель «{0}»	model “{0}”
 модель — как в игре	model — as in the game
-модов — отдельная игра; та же папка второй раз —	mods a game of its own; the same folder a second time —
 модуль игры НЕ загружен: {0}	game module NOT loaded: {0}
 модуль игры загружен: позиция персонажа — в {0}	game module loaded: the character position is in {0}
 моды из папки игры не перенесены (копия — чистая игра): {0}	mods from the game folder not carried over (the copy is a clean game): {0}
@@ -6689,6 +6701,7 @@ x z радиус; paint x z радиус "Mat Rock"; water x z радиус гл
 моды удалены, остались сохранения	the mods are deleted, the saves are left
 может убить	can kill
 можно	allowed
+можно раздавать	may be given away
 молчит	silent
 моно	mono
 море и пруд	sea and pond
@@ -6863,7 +6876,6 @@ x z радиус; paint x z радиус "Mat Rock"; water x z радиус гл
 облёт: Q / E — вниз / вверх, Shift — быстрее, колесо — скорость	fly: Q / E — down / up, Shift — faster, wheel — speed
 обмотка рукояти	grip wrap
 обнаружение {0} м	detection {0} m
-обновить, сохранения остаются	updated, the saves stay
 обновлена	updated
 оборвать ложный удар и тут же ударить снова	break off a false blow and strike again at once
 обработка	processing
@@ -7208,6 +7220,7 @@ x z радиус; paint x z радиус "Mat Rock"; water x z радиус гл
 раз в неделю	once a week
 раз в сутки	once a day
 раз в час	once an hour
+раз — обновить, сохранения остаются	time — an update, the saves stay
 раза	times
 развалины	ruins
 развитие тела героя: растёт ли, с какого тела он	growth of the hero's body: whether it grows, which body he
@@ -7283,7 +7296,7 @@ x z радиус; paint x z радиус "Mat Rock"; water x z радиус гл
 сама, когда сбили с ног	by itself, when knocked down
 сборка «{0}» — нужно имя файла .dll в папке плагина	assembly “{0}” — a .dll file name in the plugin folder is needed
 сборка НЕ проверена комплектом	build NOT checked by the kit
-сборка игры: всё из проекта — мод, а из него, видов	the build of a game: all of the project becomes a mod, and that, the views
+сборка игры: всё из проекта — мод, а из него, модов	a whole game: all of the project — a mod, and out of it,
 сборка проверена	build checked
 свет	light
 свет {0}	light {0}
@@ -7333,7 +7346,6 @@ x z радиус; paint x z радиус "Mat Rock"; water x z радиус гл
 сервер не отвечает	server is not responding
 сервер прототипа по UDP (не игра: свой мир-комната)	the prototype server over UDP (not the game: its own room world)
 сетевое описание уровня: id, тип, состояние,	the network description of a level: id, type, state,
-сетевой игрой; --helper — установщик модов одним	multiplayer; --helper — the mod installer as one
 сетевой прототип (§16) на имитации сети: сервер,	the network prototype (§16) on a simulated network: server,
 сетка	mesh
 сетка сжата (Draco или meshopt) — сохраните файл без сжатия	mesh is compressed (Draco or meshopt) — save the file without compression
@@ -7403,6 +7415,7 @@ x z радиус; paint x z радиус "Mat Rock"; water x z радиус гл
 состояние — у сервера; открыть, закрыть, отпереть — надёжное событие от сервера; угол створки — физика сервера, 10 раз в секунду	state is the server's; open, close, unlock — a reliable event from the server; leaf angle — the server's physics, 10 times a second
 сохранение	save
 сохранение движения	saving a movement
+сохранение и загрузка, виды — каждый отдельно, их	saving and loading, the views — each by itself, they
 сохранение играли в уровне {0}, а его в игре и в проекте нет.	the save was played in the level {0}, and neither the game nor the project has it.
 сохранение игры	game save
 сохранение игры ({0})	game save ({0})

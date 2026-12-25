@@ -63,6 +63,10 @@ public class PlayViewTests
         // in a player's copy they are a mod: the module knows it by the name the kit gives it (point 85)
         Assert.Contains("\"views %d %d\", &g_key_view, &g_view_first", play);
         Assert.Contains($"ModsFeature(\"{Mods.KitMods.Views}\")", play);
+        Assert.Contains($"ModsFeature(\"{Mods.KitMods.Network}\")", Source("eck_net.c"));
+        Assert.Contains($"ModsFeature(\"{Mods.KitMods.Saves}\")", Source("eck_slots.c"));
+        foreach (var feature in new[] { Mods.KitMods.Network, Mods.KitMods.Saves })
+            Assert.Contains($"ModsWatch(\"{feature}\"", Source("eck_menu.c"));
         // the middle button is taken where the game itself is told of the buttons, and what is small and far is left out of the level alone: the bag's things lie in scenes of their own
         var camera = Source("eck_camera.c");
         Assert.Contains("PTRAT(GAME(BUTTON_TOLD), 0) = (BYTE *)OnButton;", camera);

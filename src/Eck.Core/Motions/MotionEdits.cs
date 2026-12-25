@@ -33,7 +33,7 @@ public static class MotionEdits
     public static bool Plays(AbilityNode n) => n.Kind is Block or GuardBlock;
     private const uint ModuleMagic = 0x324F4D45; // EMO2
 
-    /// <summary>The movements the kit brings (made of the user's own files, src/Eck.Core/Motions/Ready): key, name and what is known of them.</summary>
+    /// <summary>The movements the kit brings (src/Eck.Core/Motions/Ready; seven out of open motion capture, the sweep out of numbers: research/tools/MotionMaker; the rest out of the user's own files): key, name and what is known of them.</summary>
     public static IReadOnlyList<(string Key, string Name, uint Id)> Ready { get; } =
     [
         ("kick", "Удар ногой с разворота", 0x4B49434B), ("kipup", "Подъём прыжком", 0x4B495055), ("flykick", "Удар ногой в прыжке", 0x464C594B), ("uppercut", "Связка: левой и апперкот", 0x55505043),
@@ -42,7 +42,7 @@ public static class MotionEdits
         ("backfist", "Тыльной стороной с разворота", 0x424B4653),
     ];
 
-    /// <summary>The kit has the frames of this movement: one that was built of the open sources has two of the twelve (Eck.Core.csproj).</summary>
+    /// <summary>The kit has the frames of this movement: one that was built of the open sources has ten of the twelve (Eck.Core.csproj).</summary>
     public static bool Has(string key) => typeof(MotionEdits).Assembly.GetManifestResourceInfo($"motion-{key}.emc") != null;
 
     /// <summary>
@@ -53,8 +53,8 @@ public static class MotionEdits
     {
         ["flykick"] = m =>
         {
-            (m.First, m.Last, m.Rate) = (1, 37, 1.1f);
-            (m.Strike, m.StrikeFrom, m.StrikeTo, m.StrikeMoment, m.StrikeFells) = (MotionBody.LeftFoot, 10, 18, 14, StrikeFells.Always);
+            (m.First, m.Last, m.Rate) = (1, 34, 1.25f);
+            (m.Strike, m.StrikeFrom, m.StrikeTo, m.StrikeMoment, m.StrikeFells) = (MotionBody.LeftFoot, 16, 22, 20, StrikeFells.Always);
         },
         ["backfist"] = m =>
         {
@@ -63,32 +63,32 @@ public static class MotionEdits
         },
         ["uppercut"] = m =>
         {
-            (m.First, m.Last, m.Rate) = (8, 54, 1.25f);
-            (m.Strike, m.StrikeFrom, m.StrikeTo, m.StrikeMoment, m.StrikePower, m.StrikeFells) = (MotionBody.LeftHand, 17, 21, 19, 0.5f, StrikeFells.Never);
-            m.More = [new MotionStrike { Bone = MotionBody.RightHand, From = 36, To = 42, Moment = 40, Fells = StrikeFells.Reels }];
+            (m.First, m.Last, m.Rate) = (3, 34, 1.25f);
+            (m.Strike, m.StrikeFrom, m.StrikeTo, m.StrikeMoment, m.StrikePower, m.StrikeFells) = (MotionBody.LeftHand, 6, 10, 9, 0.5f, StrikeFells.Never);
+            m.More = [new MotionStrike { Bone = MotionBody.RightHand, From = 18, To = 23, Moment = 21, Fells = StrikeFells.Reels }];
         },
         ["synced"] = m =>
         {
-            (m.First, m.Last, m.Rate) = (1, 44, 1.2f);
-            (m.Strike, m.StrikeFrom, m.StrikeTo, m.StrikeMoment, m.StrikePower, m.StrikeFells) = (MotionBody.LeftHand, 16, 20, 19, 0.6f, StrikeFells.Never);
-            m.More = [new MotionStrike { Bone = MotionBody.RightHand, From = 29, To = 33, Moment = 32, Fells = StrikeFells.Reels }];
+            (m.First, m.Last, m.Rate) = (2, 35, 1.2f);
+            (m.Strike, m.StrikeFrom, m.StrikeTo, m.StrikeMoment, m.StrikePower, m.StrikeFells) = (MotionBody.LeftHand, 9, 14, 12, 0.6f, StrikeFells.Never);
+            m.More = [new MotionStrike { Bone = MotionBody.RightHand, From = 19, To = 24, Moment = 22, Fells = StrikeFells.Reels }];
         },
         ["hook"] = m =>
         {
-            (m.First, m.Last, m.Rate) = (1, 29, 1.2f);
-            (m.Strike, m.StrikeFrom, m.StrikeTo, m.StrikeMoment, m.StrikeFells) = (MotionBody.LeftHand, 16, 20, 19, StrikeFells.Reels);
+            (m.First, m.Last, m.Rate) = (2, 33, 1.25f);
+            (m.Strike, m.StrikeFrom, m.StrikeTo, m.StrikeMoment, m.StrikeFells) = (MotionBody.LeftHand, 17, 22, 20, StrikeFells.Reels);
         },
         ["sweep"] = m =>
         {
-            (m.First, m.Last) = (1, 33);
-            (m.Strike, m.StrikeFrom, m.StrikeTo, m.StrikeMoment, m.StrikeFells) = (MotionBody.RightFoot, 5, 12, 8, StrikeFells.Sweeps);
+            (m.First, m.Last, m.Rate) = (3, 32, 1.2f);
+            (m.Strike, m.StrikeFrom, m.StrikeTo, m.StrikeMoment, m.StrikeFells) = (MotionBody.RightFoot, 12, 20, 16, StrikeFells.Sweeps);
         },
         ["counter"] = m =>
         {
-            (m.First, m.Last, m.Rate, m.Aside) = (1, 20, 0.9f, true);
-            (m.Strike, m.StrikeFrom, m.StrikeTo, m.StrikeMoment, m.StrikeFells) = (MotionBody.LeftHand, 7, 11, 9, StrikeFells.Reels);
+            (m.First, m.Last, m.Rate, m.Aside) = (2, 24, 1.3f, true);
+            (m.Strike, m.StrikeFrom, m.StrikeTo, m.StrikeMoment, m.StrikeFells) = (MotionBody.LeftHand, 13, 18, 16, StrikeFells.Reels);
         },
-        ["evade"] = m => (m.First, m.Last, m.Rate, m.Evades, m.Strike, m.StrikeFrom, m.StrikeTo) = (1, 24, 1.15f, true, 0, 0, 0),
+        ["evade"] = m => (m.First, m.Last, m.Rate, m.Evades, m.Strike, m.StrikeFrom, m.StrikeTo) = (1, 25, 1.1f, true, 0, 0, 0),
         ["guard"] = m => (m.First, m.Last, m.Strike, m.StrikeFrom, m.StrikeTo) = (1, 49, 0, 0, 0),
         ["roll"] = m => (m.First, m.Last, m.Rate, m.Lies, m.EndsLying, m.Strike) = (8, 54, 1.6f, true, true, 0),
     };

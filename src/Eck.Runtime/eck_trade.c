@@ -22,6 +22,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "eck_net.h"
+#include "eck_mend.h"
 #include "eck_keep.h"
 #include "eck_trade.h"
 
@@ -361,7 +362,7 @@ static void Restock(Trader *t, int anew)
     Stock *s = &t->stock;
     int gone = 0, want, i, k;
     InterlockedIncrement(pauses);
-    Sleep(13);
+    WorldStands();
     __try
     {
         gone = anew ? s->count : s->count / 4 + Dice(s->count / 4 + 1);

@@ -39,7 +39,7 @@
     <EmbeddedResource Include="Levels\Air.glsl" LogicalName="Air.glsl" />
     <EmbeddedResource Include="Levels\Sky.glsl" LogicalName="Sky.glsl" />
     <EmbeddedResource Include="Levels\Deep.glsl" LogicalName="Deep.glsl" />
-    <!-- (the open sources are without the sounds of water and without most of the movements: their authors do not let the files be given out by themselves, README.md) -->
+    <!-- (the open sources are without the sounds of water and without two of the movements: their authors do not let the files be given out by themselves, README.md) -->
     <EmbeddedResource Include="Levels\WaterSounds.bin" LogicalName="WaterSounds.bin" Condition="Exists('Levels\WaterSounds.bin')" />
     <EmbeddedResource Include="Levels\Floats.tsv" LogicalName="Floats.tsv" />
     <EmbeddedResource Include="..\..\docs\licenses\RussianLetters-OFL-1.1.txt" LogicalName="RussianLetters.txt" />

@@ -19,6 +19,7 @@ typedef struct { const char *russian, *english; int kind, after; int (*there)(vo
 void MenuAdd(const MenuItem *item);
 void MenuAnew(void);                    /* the words of an item are others now: the menu of the game measures them again */
 void MenuCover(BYTE *menu);             /* a window lies over it now */
+void MenuFirst(BYTE *menu);             /* it is the first menu, and what it offers has changed: the game puts it together anew */
 void MenuFree(BYTE *menu);              /* it has gone */
 void MenuChoose(BYTE *menu, int item);  /* one of the game's own, by its number in its own list */
 int MenuAble(BYTE *menu, int item);     /* 1 — it can be chosen */

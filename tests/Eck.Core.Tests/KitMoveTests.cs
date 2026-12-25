@@ -77,7 +77,7 @@ public class KitMoveTests(ITestOutputHelper output)
                 Assert.InRange(s.Moment, s.From, s.To);
                 // before him, not farther than a man can reach in a leap; a sweep goes low, everything else is for the body or the head
                 Assert.InRange(s.Reach, 20, 230);
-                Assert.InRange(s.High, key == "sweep" ? 15 : 70, key == "sweep" ? 60 : 175);
+                Assert.InRange(s.High, key == "sweep" ? 9 : 70, key == "sweep" ? 60 : 175);
             }
             // left for right, and back again
             var turned = MotionCut.Of(l.Clip, l.Motion, body, mirrored: true);

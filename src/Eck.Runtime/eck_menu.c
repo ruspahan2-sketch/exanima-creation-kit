@@ -29,7 +29,7 @@ enum
     W_NET, W_MODS, W_NET_TITLE, W_MODS_TITLE, W_BACK, W_CANCEL, W_NAME, W_OPEN_HEAD, W_OPEN_TEXT, W_PORT, W_OPEN, W_JOIN_HEAD, W_ADDRESS, W_JOIN, W_NEAR, W_NEAR_NONE, W_RECENT, W_SAME, W_OTHER, W_OF,
     W_HOSTED, W_FAR, W_GOING, W_TRY, W_JOINED, W_PLAYERS, W_THE_HOST, W_YOU, W_HOST_NEXT, W_GUEST_NEXT, W_NEW, W_ON_WITH, W_STOP, W_LEAVE, W_LOST, W_NO_PLAYER,
     W_TAKEN, W_SILENT, W_FULL, W_VERSION, W_BAD_ADDRESS, W_BAD_PORT, W_GONE, W_NOT_IN, W_NO_NET,
-    W_NO_MODS, W_CLICK, W_ANEW, W_SECONDS, W_APPLY, W_FOLDER, W_IS_ON, W_IS_OFF, W_WILL_ON, W_WILL_OFF, W_OWN, W_BY, W_READING, W_CHECKING, W_NO_HELPER, W_NOT_WRITTEN, W_BEFORE, W_NEXT, W_GO_ON, W_OPEN_MODS, W_YES, W_NO, W_OK, W_TRIAL,
+    W_NO_MODS, W_CLICK, W_ANEW, W_SECONDS, W_APPLY, W_FOLDER, W_IS_ON, W_IS_OFF, W_WILL_ON, W_WILL_OFF, W_OWN, W_BY, W_READING, W_CHECKING, W_NO_HELPER, W_NOT_WRITTEN, W_BEFORE, W_NEXT, W_GO_ON, W_OPEN_MODS, W_YES, W_NO, W_OK, W_TRIAL, W_PLAYING,
     WORDS
 };
 static const struct { const char *russian, *english; } Words[WORDS] = {
@@ -106,6 +106,7 @@ static const struct { const char *russian, *english; } Words[WORDS] = {
     {"ОК", "OK"},
     {"Это пробная копия редактора: в ней всегда ваш проект. Моды переключают в копии, которую собрал установщик модов.",
      "This is the test copy of the editor: your project is always in it. Mods are switched in a copy the mod installer has made."},
+    {"Сейчас открыта сетевая игра. Сначала выйдите из неё.", "A multiplayer game is open now. Leave it first."},
 };
 static char *g_words[WORDS][2];
 
@@ -776,10 +777,16 @@ static void OnMod(BYTE *row)
     int i = RowNumber(row) - M_TILES;
     if (g_win.box || g_checks || g_win.page != MODS || i < 0 || i >= MODS_SHOWN || !ModAt(g_win.first + i))
         return;
-    if (!ModsSwitch(g_win.first + i))
+    if (NetOn() && !strcmp(ModAt(g_win.first + i)->feature, "network"))
+        Says(W(W_MODS_TITLE), "%s", W(W_PLAYING));
+    else if (!ModsSwitch(g_win.first + i))
         Says(W(W_MODS_TITLE), "%s", W(W_NOT_WRITTEN));
     Tiles();
 }
+
+/* «Сетевая игра», «Сохранение и загрузка» have been switched: the first menu below this window has other items when it is seen again */
+static int g_other_items;
+static void OnOffers(int on) { (void)on; g_other_items = 1; }
 
 static void OnSide(BYTE *row)
 {
@@ -898,6 +905,9 @@ static void OnClosed(BYTE *form)
         Mainly(Begins, NULL);
     else if (page == GATHER && !g_win.from_level)
         NetEnd();
+    if (g_other_items)
+        MenuFirst(g_win.menu);
+    g_other_items = 0;
     MenuFree(g_win.menu);
 }
 
@@ -1186,7 +1196,7 @@ static char Note(void *data)
 
 void MenusStart(BYTE *image, const wchar_t *dir)
 {
-    MenuItem net = {NULL, NULL, 0, 2, NULL, NULL, OnNetItem}, playing = {NULL, NULL, 2, 1, NetOn, NetOn, OnNetItem}, mods = {NULL, NULL, 0, 3, NULL, NULL, OnModsItem};
+    MenuItem net = {NULL, NULL, 0, 2, NetThere, NULL, OnNetItem}, playing = {NULL, NULL, 2, 1, NetOn, NetOn, OnNetItem}, mods = {NULL, NULL, 0, 3, NULL, NULL, OnModsItem};
     int i, k, offered = NetOffered(NULL, NULL);
     if ((!offered && !ModsThere()) || !FormsReady(image) || !QueuesReady())
         return;
@@ -1214,10 +1224,12 @@ void MenusStart(BYTE *image, const wchar_t *dir)
         MenuAdd(&net);
         MenuAdd(&playing);
     }
+    ModsWatch("network", OnOffers);
+    ModsWatch("saves", OnOffers);
     if (ModsThere())
     {
         MenuAdd(&mods);
         Mainly(Note, NULL);
     }
-    Log("menu on net=%d mods=%d", offered, ModsThere() ? ModsCount() : -1);
+    Log("menu on net=%d (now %d) mods=%d", offered, NetThere(), ModsThere() ? ModsCount() : -1);
 }

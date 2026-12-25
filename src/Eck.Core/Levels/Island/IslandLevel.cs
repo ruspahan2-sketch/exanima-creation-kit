@@ -105,6 +105,7 @@ public sealed partial class IslandLevel
         foreach (var (c, r, radius) in new[] { (31.4f, 34.6f, 210f), (32.6f, 21.4f, 190f), (34.9f, 27.2f, 170f), (26.4f, 27.4f, 200f), (22.4f, 20.6f, 170f), (38.6f, 34.7f, 180f), (41.2f, 26.6f, 160f) })
             Puddle(c, r, radius);
 
+        PaintUnderHill();
         // the houses have the floors they had
         _m.PutFloors();
 

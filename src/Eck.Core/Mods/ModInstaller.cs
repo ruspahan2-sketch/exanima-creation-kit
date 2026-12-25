@@ -683,12 +683,13 @@ public static class ModInstaller
                     Moves = abilityFiles.ContainsKey(AbilityEdits.MovesFile), ViewByMod = true,
                 }, russian: plan.Words != null || plan.Mods.Any(m => m.Manifest.Russian == true)),
             };
-        // places for the saves in the menus of the game; they say when a level's ground has become another with the mods
+        // places for the saves in the menus of the game; they say when a level's ground has become another with the mods. A game together out of the first menu (0.9.78). Both are there while the kit's mods of these
+        // names are switched on (0.9.79, the user's point 91): put beside the others today or later, without the copy being built anew
         if (abilityFiles != null)
-            abilityFiles[SlotsFile.FileName] = SlotsFile.Write(new SavesOf(true) { Grounds = new(plan.Grounds) }, quick: false);
-        // a game together out of the first menu (0.9.78): the file only allows it
-        if (abilityFiles != null)
-            abilityFiles[TogetherFile.FileName] = TogetherFile.Offer();
+        {
+            abilityFiles[SlotsFile.FileName] = SlotsFile.Write(new SavesOf(true) { Grounds = new(plan.Grounds) }, quick: false, byMod: true);
+            abilityFiles[TogetherFile.FileName] = TogetherFile.Offer(byMod: true);
+        }
         if (abilityFiles != null)
             abilityFiles[RuntimeModule.FileName] = RuntimeModule.Data() ?? throw new InvalidOperationException("В этом установщике нет модуля для своих способностей и событий мода — возьмите установщик комплекта новее.");
         IReadOnlyList<ExePatch> module = abilityFiles != null ? RuntimeModule.LoadItself : [];

@@ -123,7 +123,7 @@ static int CornersOf(const Cell *cell, Point *to, int most)
 
 /* Over a wide room the top goes on rising: the farther from where it comes down to a wall or a pillar the higher, so a hall has a vault and the squares of the town below the ground lie under a dome
  * that is lost in the dark. A map of the level, so many places to a cell: at first 0 where the top comes down, then how far that is, then how much higher it is there */
-static float *g_rise, *g_hill, g_low;           /* (low - how high the black lies on the walls) */
+static float *g_rise, *g_hill, g_low, g_flat;   /* (low - how high the black lies on the walls; flat - the tops of what lies under a hill) */
 static int g_per, g_wide, g_deep;
 #define FAR_AWAY 1e12f
 
@@ -410,7 +410,7 @@ static int Lows(void)
     float x0 = (g_across / 2) * 600.0f, z0 = (g_down / 2) * 600.0f;
     int i, k, q, n;
     g_per = g_across * g_down > 8192 ? 6 : 12;
-    g_wide = g_across * g_per, g_deep = g_down * g_per, g_low = 0;
+    g_wide = g_across * g_per, g_deep = g_down * g_per, g_low = g_flat = 0;
     free(g_rise);
     g_rise = (float *)calloc((size_t)g_wide * g_deep, sizeof(float));
     if (!g_rise)
@@ -420,6 +420,8 @@ static int Lows(void)
         const float *place = g_cells[i].place;
         n = CornersOf(&g_cells[i], g_from, MOST_CORNERS);
         g_low = max(g_low, g_cells[i].low);
+        if (g_rooms[g_cells[i].room].plain)
+            g_flat = max(g_flat, g_rooms[g_cells[i].room].flat);
         for (k = 0; k + 2 < n; k += 3)
         {
             Mark(&g_from[k], place[0] + x0, place[2] + z0, g_cells[i].flat);
@@ -509,12 +511,15 @@ void VaultRise(void)
         g_rise[i] *= t * t * (3 - 2 * t);
     }
     for (i = 0; i < places && g_hill; i++)
-    {
-        int room = (int)g_room_of[i / g_wide / g_per * g_across + i % g_wide / g_per] - 1;
-        if (g_hill[i] < NO_HILL && room >= 0 && g_rooms[room].flat > 0)
+        if (g_hill[i] < NO_HILL)
+        {
+            /* (beside the rooms, too: a top that ends on the border of its cell goes halfway by what is beyond it, and along two sides of the hill they stood 60 cm out of its turf till 0.9.78) */
+            int room = (int)g_room_of[i / g_wide / g_per * g_across + i % g_wide / g_per] - 1;
+            float flat = room >= 0 && g_rooms[room].flat > 0 ? g_rooms[room].flat : g_flat;
             /* (at the foot of the hill the lid of the kit's, 5 cm over the walls, keeps the sun off) */
-            g_rise[i] = min(g_rise[i], max(g_hill[i] - 8, g_low + 3) - g_rooms[room].flat);
-    }
+            if (flat > 0)
+                g_rise[i] = min(g_rise[i], max(g_hill[i] - 8, g_low + 3) - flat);
+        }
     free(line), free(ends), free(where), free(way), free(rows);
 }
 

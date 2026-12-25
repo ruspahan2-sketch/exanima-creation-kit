@@ -83,7 +83,7 @@ public sealed class InstallerWindow : Window
                     Head(),
                     Text("Ставит моды, сделанные в Exanima Creation Kit. Файлы игры не меняются: установщик собирает отдельную " +
                          "копию игры с модами (на том же диске почти не занимает места). У копии свои сохранения.", 12, Dim),
-                    Text("В главном меню этой копии есть «Сетевая игра» — играть вдвоём, втроём, вчетвером — и «Моды»: включать и выключать их можно прямо в игре.", 12, Dim),
+                    Text("В главном меню этой копии есть «Моды»: включать и выключать их можно прямо в игре. Сетевая игра, сохранение и загрузка — тоже моды, они уже в списке; лишний уберите крестиком.", 12, Dim),
                     Section("Игра", new StackPanel { Spacing = 6, Children = { _gameText, Row(Button("Указать папку игры…", PickGame)) } }),
                     Section("Моды", new StackPanel
                     {
@@ -108,6 +108,9 @@ public sealed class InstallerWindow : Window
             },
         };
         FindGame(null);
+        // (what every copy had till 0.9.78 is in the list already, as mods: whoever does not want one takes it out)
+        foreach (var feature in KitMods.Usual)
+            AddKitMod(feature);
         foreach (var f in files)
             AddMod(f);
         Refresh();
@@ -252,11 +255,14 @@ public sealed class InstallerWindow : Window
         }
     }
 
+    /// <summary>It is one of the kit's own: a wish of its module, nothing of the game changes.</summary>
+    private static bool Kits(ModPackage mod) => ModShelf.FeatureOf(mod.Manifest) != null;
+
     private void ShowKitMods()
     {
         _kit.Children.Clear();
         foreach (var feature in KitMods.All.Where(f => _mods.All(m => ModShelf.FeatureOf(m.Manifest) != f)))
-            _kit.Children.Add(Row(Button("＋ " + KitMods.Manifest(feature).Name, () => AddKitMod(feature)), Text("мод самого комплекта, он уже здесь: клавиша G в игре", 12, Dim)));
+            _kit.Children.Add(Row(Button("＋ " + KitMods.Manifest(feature).Name, () => AddKitMod(feature)), Text("мод самого комплекта, он уже здесь: " + KitMods.Short(feature), 12, Dim)));
     }
 
     private async void PickMods()
@@ -277,9 +283,9 @@ public sealed class InstallerWindow : Window
     private void Refresh()
     {
         _modList.Children.Clear();
-        if (_mods.Count == 0)
-            _modList.Children.Add(Text("Модов пока нет. Можно поставить и без них: игра будет как есть, с сетевой игрой.", 13, Dim));
-        foreach (var mod in _mods)
+        if (_mods.All(Kits))
+            _modList.Children.Add(Text("Других модов пока нет. Можно поставить и так: игра будет как есть, только с тем, что в списке.", 13, Dim));
+        foreach (var mod in _mods.OrderBy(Kits))
         {
             var m = mod.Manifest;
             var remove = Button("✕", () =>
@@ -321,7 +327,7 @@ public sealed class InstallerWindow : Window
             _check.Foreground = Bad;
         }
         if (!_folderTouched && _game != null)
-            _folder.Text = ModInstaller.DefaultFolder(_game.Install, _mods.Count > 0 ? _mods[0].Manifest.Name : "Exanima");
+            _folder.Text = ModInstaller.DefaultFolder(_game.Install, _mods.FirstOrDefault(m => !Kits(m))?.Manifest.Name ?? "Exanima");
         UpdateFolderNote();
         RefreshCopies();
     }
@@ -334,7 +340,7 @@ public sealed class InstallerWindow : Window
         if (picked.FirstOrDefault()?.TryGetLocalPath() is { } path)
         {
             _folderTouched = true;
-            var name = _mods.Count > 0 ? SafeFiles.SafeFileName(_mods[0].Manifest.Name) : "Exanima с модами";
+            var name = _mods.FirstOrDefault(m => !Kits(m)) is { } first ? SafeFiles.SafeFileName(first.Manifest.Name) : "Exanima с модами";
             bool empty = !Directory.Exists(path) || !Directory.EnumerateFileSystemEntries(path).Any();
             _folder.Text = empty || ModInstaller.ReadCopy(path) != null ? path : Path.Combine(path, name);
         }
@@ -395,7 +401,7 @@ public sealed class InstallerWindow : Window
         SetStatus("Собираю копию игры с модами…", Dim);
         try
         {
-            var result = await Task.Run(() => ModInstaller.Install(game, mods, dir, new ModInstallOptions(Progress: progress) { Plain = true, Words = mods.Count == 0, Helper = ModShelf.FindHelper() }));
+            var result = await Task.Run(() => ModInstaller.Install(game, mods, dir, new ModInstallOptions(Progress: progress) { Plain = true, Words = mods.All(Kits), Helper = ModShelf.FindHelper() }));
             await Task.Delay(50); // let the last progress line arrive before the result
             SetStatus($"Готово: копия игры — в {result.Directory}. Нажмите «Играть» или запустите Exanima.exe из этой папки " +
                       "(начните новую игру — сохранения у копии свои)." +

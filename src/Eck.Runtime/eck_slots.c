@@ -26,6 +26,7 @@
 #include "eck_net.h"
 #include "eck_form.h"
 #include "eck_menu.h"
+#include "eck_mods.h"
 #include "eck_slots.h"
 
 static const Site Places[] = {
@@ -149,6 +150,10 @@ static const char *LevelName(const char *file)
     return file;
 }
 
+/* In a player's copy «Сохранение и загрузка» is one of the kit's mods (0.9.79, the user's point 91): switched off in the menu «Моды», the items are gone from the menus. The saves stay where they are */
+static int g_by_mod;
+static int SlotsThere(void) { return !g_by_mod || ModsFeature("saves") == 1; }
+
 static int Load(const wchar_t *dir)
 {
     wchar_t path[MAX_PATH], folder[64] = L"game";
@@ -170,7 +175,7 @@ static int Load(const wchar_t *dir)
         line[n] = 0;
         if ((english = !strncmp(line, "en ", 3)) != 0)
             memmove(line, line + 3, n - 2);
-        if (sscanf_s(line, "quick %d", &g_quick) == 1 || sscanf_s(line, "told %d", &g_told) == 1)
+        if (sscanf_s(line, "quick %d", &g_quick) == 1 || sscanf_s(line, "told %d", &g_told) == 1 || sscanf_s(line, "mod %d", &g_by_mod) == 1)
             continue;
         if (g_ground_count < MOST_GROUNDS && sscanf_s(line, "ground %15s %lX", g_grounds[g_ground_count].level, (unsigned)sizeof g_grounds[0].level, &g_grounds[g_ground_count].hash) == 2)
         {
@@ -793,9 +798,15 @@ static void OnClosed(BYTE *form)
         return;
     g_window.form = NULL;
     /* (the first menu has the item only while there is something to load) */
-    if (menu && menu == PTRAT(GAME(MENU_A), 0) && I32AT(menu, KIND) == 0 && !Anything())
-        ((KindFn)GAME(0x122C40))(0);
+    if (!Anything())
+        MenuFirst(menu);
     MenuFree(menu);
+}
+
+void MenuFirst(BYTE *menu)
+{
+    if (menu && menu == PTRAT(GAME(MENU_A), 0) && I32AT(menu, KIND) == 0)
+        ((KindFn)GAME(0x122C40))(0);
 }
 
 static int Playing(void)
@@ -1256,7 +1267,7 @@ static int QuickStart(void)
 /* a menu has got its items, or is measured again: in another language, in another size of the window */
 static void Arrange(BYTE *menu)
 {
-    int a = menu == PTRAT(GAME(MENU_A), 0), b = menu == PTRAT(GAME(MENU_B), 0), kind = I32AT(menu, KIND), story = U32AT(GAME(MODE), 0) == 4, i, ours = 0, was;
+    int a = menu == PTRAT(GAME(MENU_A), 0), b = menu == PTRAT(GAME(MENU_B), 0), kind = I32AT(menu, KIND), story = U32AT(GAME(MODE), 0) == 4, there = SlotsThere(), i, ours = 0, was;
     Whole all;
     if (!a && !b)
         return;
@@ -1277,7 +1288,9 @@ static void Arrange(BYTE *menu)
             U32AT(menu, ITEM(i) + 4) = 0;
     all.count = was = I32AT(menu, ITEMS);
     memcpy(all.items, menu + ITEM(0), (SIZE_T)was * ITEM_SIZE);
-    if (a && kind == 2 && story)
+    if (!there)
+        ;
+    else if (a && kind == 2 && story)
     {
         Insert(&all, 1, 0);
         Insert(&all, 1, 1);

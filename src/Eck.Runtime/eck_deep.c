@@ -112,6 +112,10 @@ static char *Put(char *to, const char *what)
     return to + n;
 }
 
+/* The game reckons its scattered light by cells, and for those of a sea two cells and more from the land it reckons none: from above the water was dark in squares there (0.9.79, the user's point 88). Where a sea has
+   less of it than the open sea beside has, 0.7 of the light of the open sky, it gets that much (seen by colours: 0.6 ... 0.8 out in the open, more by a cliff in the sun, nothing in those cells) */
+#define SEA_LIT "vec3 eckHad = ref * 4.0, eckHas = max(eckHad, eckUp.rgb * (0.7 * eckRest.y)); "
+
 char *DeepShader(const char *text)
 {
     /* what is put where: before a piece of the game's text (0), or after it (1); all of them have to be there, once */
@@ -121,7 +125,7 @@ char *DeepShader(const char *text)
         {"Gloss = 1.0 - MatSpc.w * texture(GlsTex, vrTex).r;", 1, " if (eckWet) { eckRest = texture(GlsTex, vrTex).rg; Gloss = eckRough(vrPos.xyz, eckRaw.r); }"},
         {"diffuse.rgb = diffuse.rgb * difCol;", 0, "vec3 eckLit = diffuse.rgb; "},
         {"spc += ref * f0;", 0, "vec3 eckShone = spc; "},
-        {"FragColor = diffuse;", 1, " if (eckWet) FragColor = eckWater(vrPos.xyz, nrm, eckRaw, eckRest, eckLit, eckShone, ref, ECK_PICTURE);"},
+        {"FragColor = diffuse;", 1, " if (eckWet) { " SEA_LIT "FragColor = eckWater(vrPos.xyz, nrm, eckRaw, eckRest, eckLit + eckHas - eckHad, eckShone, eckHas * 0.25, ECK_PICTURE); }"},
     };
     enum { COUNT = sizeof Changes / sizeof Changes[0] };
     const char *at[COUNT], *p = text;

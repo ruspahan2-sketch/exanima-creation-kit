@@ -52,9 +52,9 @@ public sealed partial class SelfTest
             var mods = ModShelf.Read(dir)?.Mods ?? [];
             var marker = ModInstaller.ReadCopy(dir);
             // (the other mod of the self-test changes the same level by the same change: no quarrel)
-            Check("«Собрать и установить»: своя игра с модом проекта, с чужим модом и с видами отдельным модом",
+            Check("«Собрать и установить»: своя игра с модом проекта, с чужим модом и с модами комплекта — сетевой игрой, сохранением, видами",
                 first is { Anew: false } && own == null && File.Exists(Path.Combine(dir, GameInstall.ExeName)) && mods.Any(m => m.Id == project.Id && m is { On: true, In: true, Way: ShelfWay.Rebuild }) &&
-                mods.Any(m => m.Id == "eck-selftest-base") && mods.Any(m => m is { Id: KitMods.ViewsId, On: true, Way: ShelfWay.Module }) && marker?.Mods.Count == 3 && File.Exists(first.Mod?.File) && project.GameBuild?.Folder == dir,
+                mods.Any(m => m.Id == "eck-selftest-base") && KitMods.All.All(f => mods.Any(m => m.Feature == f && m is { On: true, Way: ShelfWay.Module })) && marker?.Mods.Count == 2 + KitMods.All.Count && File.Exists(first.Mod?.File) && project.GameBuild?.Folder == dir,
                 first == null ? w.StateText : $"{w.StateText.Split('\n')[0]}; модов {mods.Count}: {string.Join(", ", mods.Select(m => m.Shown))}");
             if (first == null)
                 return;

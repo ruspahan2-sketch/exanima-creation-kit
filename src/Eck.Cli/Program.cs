@@ -190,8 +190,10 @@ public static class Program
                                                     отдельная копия игры с модами (оригинал не
                                                     меняется, у копии свои сохранения); --window —
                                                     игра в окне 1280×720 без звука (для проверок);
-                                                    --plain — копия без модов: игра как есть, с
-                                                    сетевой игрой; --helper — установщик модов одним
+                                                    --plain — копия без других модов: игра как есть.
+                                                    Сетевая игра, сохранение и загрузка — моды
+                                                    комплекта, встают в каждую копию (--no-network,
+                                                    --no-saves — без них); --helper — установщик одним
                                                     файлом: он пересобирает копию, когда моды
                                                     переключают в её меню (без ключа — из комплекта)
           eck mod list <папка>                      моды, которые знает копия: включён ли, стоит ли;
@@ -202,13 +204,16 @@ public static class Program
           eck mod remove <папка> [--delete-saves]   удалить копию с модами (сохранения остаются,
                                                     если не сказано иначе)
           eck mod game <проект> <папка> [ещё.eckmod]... [--name <название>] [--author <автор>] [--version <версия>]
-                       [--start-room [--opponent]] [--no-views] [--window] [--run] [--helper <установщик.exe>]
-                                                    сборка игры: всё из проекта — мод, а из него, видов
-                                                    из-за плеча и из глаз (--no-views — без них) и других
-                                                    модов — отдельная игра; та же папка второй раз —
-                                                    обновить, сохранения остаются
-          eck mod kit <папка>                       файлы модов самого комплекта: виды из-за плеча и из
-                                                    глаз — отдельный мод, его можно раздавать
+                       [--start-room [--opponent]] [--no-network] [--no-saves] [--no-views]
+                       [--window] [--run] [--helper <установщик.exe>]
+                                                    сборка игры: всё из проекта — мод, а из него, модов
+                                                    комплекта (сетевая игра, сохранение и загрузка,
+                                                    виды из-за плеча и из глаз; --no-… — без них) и
+                                                    других модов — отдельная игра; та же папка второй
+                                                    раз — обновить, сохранения остаются
+          eck mod kit <папка>                       файлы модов самого комплекта: сетевая игра,
+                                                    сохранение и загрузка, виды — каждый отдельно, их
+                                                    можно раздавать
           eck font <папка игры> <файл.ttf>         шрифт игры (из Exanima.exe или Resource.rpk) в TTF
                                                     для оформления редактора; русские буквы есть
                                                     только у игры с русификатором. Редактор берёт
@@ -2628,13 +2633,17 @@ public static class Program
                 if (files.Count == 0 && !o.Has("plain"))
                     throw new ArgumentException("Не указан файл мода (копия без модов — ключ --plain). Справка: eck help");
                 var mods = files.Select(ModPackage.Open).ToList();
+                // (what every copy had till 0.9.78: --no-network, --no-saves — without)
+                var usual = Directory.CreateTempSubdirectory("eck-kit-").FullName;
+                bool alone = mods.All(m => ModShelf.FeatureOf(m.Manifest) != null);
+                mods.InsertRange(0, KitMods.Usual.Where(f => !o.Has("no-" + f) && mods.All(m => ModShelf.FeatureOf(m.Manifest) != f)).Select(f => ModPackage.Open(KitMods.Write(f, usual))).ToList());
                 using var game = OpenGame(o);
                 Dictionary<string, string>? ini = o.Has("window")
                     ? new() { ["Fullscreen"] = "0", ["WindowWidth"] = "1280", ["WindowHeight"] = "720", ["Volume"] = "0", ["Music"] = "0" }
                     : null;
                 var res = ModInstaller.Install(game, mods, dir, new ModInstallOptions(Ini: ini, Progress: new Progress<string>(Console.WriteLine))
                 {
-                    Plain = o.Has("plain"), Words = mods.Count == 0, Helper = o.Get("helper") ?? ModShelf.FindHelper(),
+                    Plain = o.Has("plain"), Words = alone, Helper = o.Get("helper") ?? ModShelf.FindHelper(),
                 });
                 Console.WriteLine($"Копия игры с модами: {res.Directory}");
                 foreach (var m in res.Info.Mods)
@@ -2668,7 +2677,7 @@ public static class Program
                 var build = new GameBuildOptions(new ModInfo(o.Get("name") ?? project.Name, o.Get("author") ?? "", o.Get("version") ?? "1.0", o.Get("description") ?? "", project.ModRequires) { NameEn = o.Get("name-en") },
                     Path.GetFullPath(o.Arg(3, "папка игры, которая получится")))
                 {
-                    StartLevel = o.Has("start-room"), Opponent = o.Has("opponent"), Others = o.Positional.Skip(4).ToList(), Kit = o.Has("no-views") ? [] : KitMods.All, Helper = o.Get("helper"), Words = project.ModWords != false,
+                    StartLevel = o.Has("start-room"), Opponent = o.Has("opponent"), Others = o.Positional.Skip(4).ToList(), Kit = KitMods.All.Where(f => !o.Has("no-" + f)).ToList(), Helper = o.Get("helper"), Words = project.ModWords != false,
                     Ini = o.Has("window") ? new Dictionary<string, string> { ["Fullscreen"] = "0", ["WindowWidth"] = "1280", ["WindowHeight"] = "720", ["Volume"] = "0", ["Music"] = "0" } : null,
                 };
                 var made = GameBuild.Make(game, project, build, new Progress<string>(Console.WriteLine));
@@ -3205,7 +3214,7 @@ public static class Program
         private static readonly string[] Flags =
         [
             "verbose", "round", "still", "solid", "ghost", "entry", "facility", "fixed-camera", "fullscreen", "no-creatures", "no-fixes", "no-lights", "no-opponent", "object",
-            "quick", "raw", "roundtrip", "run", "sound", "start", "start-room", "plain", "no-views", "island", "anew", "help", "opponent", "window", "delete-saves",
+            "quick", "raw", "roundtrip", "run", "sound", "start", "start-room", "plain", "no-views", "no-network", "no-saves", "island", "anew", "help", "opponent", "window", "delete-saves",
             "this-computer", "reset", "no-predict", "no-interp", "bot", "no-torch", "runtime", "bodies", "no-check", "all", "no-words", "no-body", "english", "go-on", "whole", "no-bars", "indoors", "remove", "sample", "told",
         ];
 

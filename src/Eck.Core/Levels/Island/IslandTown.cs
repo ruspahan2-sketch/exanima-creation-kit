@@ -104,6 +104,9 @@ public sealed partial class IslandLevel
         // the stairs of its mouth led up to the level of the fields: here one walks in from the slope
         var (mouth, step) = piece.Doorways.Count > 0 ? (piece.Doorways[0].Column, piece.Doorways[0].Row) : piece.Cells[(22, 23)];
         _m.Plain(mouth, step);
+        // two walls of its corners that go up to 450, higher than the hill there: under the ground nobody saw their tops
+        foreach (var wall in _m.Furniture.Where(f => f.Name.Text.StartsWith("wallts", StringComparison.OrdinalIgnoreCase) && CellOf(new Vector2(f.Position.X, f.Position.Z)) is var (c, r) && _m.OwnerOf(c, r) == piece.Id))
+            wall.LocalMatrix *= Matrix4x4.CreateTranslation(0, -131, 0);
         // rooms that had their doors into what was left behind: shops of the row, the bedroom of the manor, the yard behind the guard house where the watch had its drill
         foreach (var (c, r, side) in new[] { (26, 17, 3), (23, 17, 2), (36, 18, 3), (28, 37, 1) })
         {
@@ -115,6 +118,7 @@ public sealed partial class IslandLevel
         var all = new Regex(".");
         foreach (var (c, r) in Towers)
             _m.Put(Tower, room, room.Room(14, 15), c, r, 0, new PieceOptions { Facade = Rubble, Doors = [], Leave = all, Things = false, Lights = false });
+        _hill = HillMaker.Filled(piece.Cells.Values);
         _crypt = (piece.Cells.Values.Min(c => c.Column), piece.Cells.Values.Min(c => c.Row), piece.Cells.Values.Max(c => c.Column) + 1, piece.Cells.Values.Max(c => c.Row) + 1);
     }
 
@@ -225,10 +229,20 @@ public sealed partial class IslandLevel
                 AddMesh(node, null);
             }
             else if (piece.Name == Crypt)
-                // the top of the hill: rock that carries whoever walks over it, and melts away over him who is below
-                Roof(piece, new RoofStyle("eckhilltop", 284, 0.4f, 150, 14, 60) { Size = 600, Swell = 52, Solid = true, Ceiling = 322, Boards = ("gothastonesmtha", "column gotha a01", 310), Own = GameMaterials.Make("eckhilltop", new Vector3(0.565f, 0.59f, 0.405f), new GameMaterials.Pictures("Trn_GrasA01D", "Trn_GrasA01N"), 0.2f, "stn") }, ++number);
+            {
+                // the hill over it: turf that carries whoever walks there, and melts away over him who is below
+                var turf = new RoofStyle(HillTurf, 0) { Size = 600, Swell = 34, Boards = ("gothastonesmtha", "column gotha a01", 310), Own = GameMaterials.Make(HillTurf, new Vector3(0.547f, 0.592f, 0.435f), new GameMaterials.Pictures("Trn_GrasA01D", "Trn_GrasA01N"), 0.2f, "stn") };
+                var doors = piece.Doorways.Select(d => TestFacilityLevel.Outward(d.Side) is var way ? (_m.Middle(d.Column, d.Row) + way * (Cell / 2), way) : default).ToList();
+                var (nodes, records) = HillMaker.Make(_game, $"Roof{++number:00}", piece.Cells.Values.ToList(), doors, _m.Ground.HeightAt, _m.Corner, Near(piece), turf, _random);
+                foreach (var record in records)
+                    AddMesh(null, record);
+                foreach (var node in nodes)
+                    AddMesh(node, null);
+            }
         }
     }
+
+    private const string HillTurf = "eckhilltop";
 
     private HashSet<(int, int)>? _outdoors;
 
@@ -247,15 +261,20 @@ public sealed partial class IslandLevel
     private void Roof(PlacedPiece piece, RoofStyle style, int number)
     {
         var cells = piece.Cells.Values.ToList();
-        // the nearest open cell of the great outdoors (not one of a closed yard): the roof belongs to it
-        _outdoors ??= Outdoors();
-        var middle = cells.Aggregate(Vector3.Zero, (a, c) => a + _m.Middle(c.Column, c.Row)) / cells.Count;
-        var near = (from r in Enumerable.Range(1, Cells - 2) from c in Enumerable.Range(1, Cells - 2) where _outdoors.Contains((c, r)) let at = _m.Middle(c, r) orderby Vector3.DistanceSquared(at, middle) select at).First();
-        var (node, lid, records) = RoofMaker.Make(_game, $"Roof{number:00}", cells, (c, r) => _m.OwnerOf(c, r) > 0 && _m.OwnerOf(c, r) != piece.Id, _m.Corner, near, style, _random);
+        // the nearest open cell: the roof belongs to it
+        var (node, records) = RoofMaker.Make(_game, $"Roof{number:00}", cells, (c, r) => _m.OwnerOf(c, r) > 0 && _m.OwnerOf(c, r) != piece.Id, _m.Corner, Near(piece).First(), style, _random);
         foreach (var record in records)
             AddMesh(null, record);
         AddMesh(node, null);
-        AddMesh(lid, null);
+    }
+
+    /// <summary>The open cells of the great outdoors (not those of a closed yard), the nearest to a house first.</summary>
+    private IEnumerable<Vector3> Near(PlacedPiece piece)
+    {
+        _outdoors ??= Outdoors();
+        var cells = piece.Cells.Values.ToList();
+        var middle = cells.Aggregate(Vector3.Zero, (a, c) => a + _m.Middle(c.Column, c.Row)) / cells.Count;
+        return from r in Enumerable.Range(1, Cells - 2) from c in Enumerable.Range(1, Cells - 2) where _outdoors.Contains((c, r)) let at = _m.Middle(c, r) orderby Vector3.DistanceSquared(at, middle) select at;
     }
 
     private void AddMesh(RfcNode? node, RfcMaterial? record)

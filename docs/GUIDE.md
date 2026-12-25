@@ -45,10 +45,11 @@ Walls, floors and ground have brushes of their own; all keys are listed under **
 - **File → Build mod for players…** makes only that file. It holds differences from the game's files, not the files themselves.
 - Players put mods in with the mod installer, `installer\ExanimaModInstaller.exe`: **＋ Add mod…**, then **Install**. The editor is not needed for that.
 - In such a copy the main menu has **Mods**, where they are switched on and off.
+- Three mods are the kit's own: **Multiplayer**, **Saving and loading** (both go in by themselves; take them off the list if you do not want them) and **Views: over the shoulder, out of the eyes**. They are switched on and off at once, without building anything anew.
 
 ## Play together
 
-The main menu of a built copy has a network game for up to four players: one creates it and tells the others the address, they join. Everybody needs the same mods; players without mods play with players without mods. Over the internet the host has to open the port in the router, or everybody joins one virtual network. So far it has been tried only on one computer.
+With the mod **Multiplayer** the main menu of a copy has a network game for up to four players: one creates it and tells the others the address, they join. Everybody needs the same mods, but the kit's own three do not count; players without mods play with players without mods. Over the internet the host has to open the port in the router, or everybody joins one virtual network. So far it has been tried only on one computer.
 
 ## If something goes wrong
 

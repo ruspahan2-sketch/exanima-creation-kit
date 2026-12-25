@@ -41,6 +41,31 @@
  * heard is late. SEEN in a run of the user's (25.12.2026); with a thread that begins and ends sounds without a pause four times in half a minute, always at that number. Now a sound ends between two rounds
  * of the thread of the sounds.
  *
+ * Sparks, flames, dust (0.9.79). Before a picture every cloud of particles is told how far the world has gone since its last step: the steps of the world less those of the cloud, and the part of one
+ * (FUN_10008b850). The picture's thread reads the first number, and waits for the world's thread after that; when it has waited for two steps or more, the cloud is ahead of it and the number below nought. A
+ * particle that is just born has not lived a negative time then, and its colour is looked for before the first one of its row (FUN_1000f76f0): 16 GB away from it. SEEN once in some thirty runs over the island:
+ * an exception in every picture from there on, and the world stood still. Now the number is no less than what the first colour is good for.
+ *
+ * The step that is still being made (0.9.79). Whoever takes something away from the world - a level, a character, the things of a trader - stops it first (0x499860 above 0) and waits 13 ms for the step that is
+ * being made to end (FUN_1001277f0, FUN_100180920, FUN_100125270, FUN_100186d20, FUN_100188250). But the thread of the steps (FUN_10008bce0) looks at that number only after a step: when it waits for the next
+ * one already, it makes that one too, up to 12 ms later - and a step with fifty people under a sky takes longer than the millisecond that is left. SEEN on the island: loading a save again and again ended the
+ * game at the fifth, sixth, twelfth time, in each of five runs: the queue of the main thread asked for people whose memory had been taken back, the heap was broken. Now that wait ends when the thread has come
+ * by twice with the number above 0: from then on it makes no step till the number is 0 again.
+ *
+ * The row of what the frames and the steps have to do (0.9.79). A ring of 128 places: one thread puts a function and what it is about at its end, another does them all from the beginning (FUN_10001ac10), once a
+ * frame or before a step; one that answers «not yet» keeps its place. Where the ring goes over its end the first of them alone is done, and the rest wait for the next frames; when that one says «not yet», all of
+ * them wait for as long as it says so. SEEN: the row emptied before a level is taken apart was not empty then, and what was left asked for people who were no more; such a piece of work never ended, an
+ * exception in every frame. Now all of them are done whatever place they have, and one that ends in an exception is off the row too.
+ *
+ * A lock let go twice (0.9.79). The threads that wait for work (pictures: FUN_1000710a0; the dressing of people, the light, the sounds go the same way) let go of the lock of their row when it is empty, sleep, and
+ * go round again - out of the middle of a «try … finally» that lets go of it once more. By then it may be another thread's, who has just put something there: the lock is taken out of its hands, or - on a
+ * Windows that looks who lets go (SEEN: 11, build 26300) - the thread that loads pictures ends in an exception, and whoever waits for a picture waits for ever: the screen stays black. SEEN three times in some
+ * forty loads of a save on the island, and in the kit of 0.9.78 as well. Now only who holds a lock lets go of it.
+ *
+ * The grass of a ground that goes (0.9.79). Each of the blocks of the ground has its grass in a buffer on the card (+0x1FAB8, FUN_1001b3030). When the ground is taken apart (FUN_1001b78f0) that buffer is given
+ * back only if the block holds something at +0x1FAC0 as well - and nothing in the game ever puts anything there. SEEN on the island: 51 buffers, 654 MB on the card, and as much again of the computer's memory,
+ * stayed behind with every load of a save: 26 GB after fourteen of them. Now they are given back first.
+ *
  * What the game catches. An exception in its own code the game mostly catches and goes on, with a line that does not say where it was: the module's log has the place now, the first twelve of a run.
  */
 #define WIN32_LEAN_AND_MEAN
@@ -49,6 +74,7 @@
 #include <string.h>
 #include "eck_game.h"
 #include "eck_mend.h"
+#include "eck_open.h"
 
 #define LIBRARY_LOCK 0x49B7A0
 /* of a picture */
@@ -216,6 +242,17 @@ static BYTE *PartOfRecord(BYTE **record, DWORD what)
     return NULL;
 }
 
+/* in the place of FUN_10001a430. lock: +8 the critical section of Windows, which says who holds it */
+typedef void (*UnlockFn)(BYTE *lock);
+static volatile UnlockFn g_unlock;
+static void Unlock(BYTE *lock)
+{
+    while (!g_unlock)
+        Sleep(0);
+    if ((DWORD)(ULONG_PTR)((CRITICAL_SECTION *)(lock + 8))->OwningThread == GetCurrentThreadId())
+        g_unlock(lock);
+}
+
 /* in the place of FUN_100070e20 */
 static void LetPictureGo(BYTE **whose)
 {
@@ -294,6 +331,119 @@ static void Settle(void)
         Log("mend level goes: %d not dressed yet, waited ms=%lu%s", max(waiting, 0), took, Works(worker) ? " in vain" : "");
 }
 
+/* The thread of the steps comes by here after every step, and every 11 ms while the world is to stand. How often it has while it was to stand; who it is */
+#define PAUSES 0x499860
+static const Site Steps[] = {
+    {"StepIsOver", 0x8C0D0, 24, "80 C6 80 59 01 00 00 00 E8 83 FB FF FF 80 3D 6C E2 40 00 00 75 0E 48 8D"},
+    {"Stands", 0x8BD10, 24, "EB 6A 66 0F 1F 44 00 00 E8 43 FF FF FF 8B 05 0D 05 41 00 67 8D 58 FF 85"},
+    {"ComesBy", 0x8BC60, 24, "31 D2 EB 6B 0F 1F 40 00 48 8B 0D D1 05 41 00 48 63 C2 48 8B 04 C1 48 8B"},
+};
+#define GAME_SLEEPS 0x5BF8DC    /* the pointer to what lets a thread of the game sleep */
+typedef VOID (WINAPI *SleepFn)(DWORD ms);
+static SleepFn g_sleep;
+static volatile LONG g_stood;
+static volatile DWORD g_steps;
+static int g_counts;
+
+static void ComesBy(void)
+{
+    g_steps = GetCurrentThreadId();
+    if (*(volatile LONG *)GAME(PAUSES) > 0)
+        InterlockedIncrement(&g_stood);
+    ((void (*)(void))GAME(0x8BC60))();
+}
+
+void WorldStands(void)
+{
+    LONG was = g_stood;
+    DWORD began = GetTickCount(), took;
+    static volatile LONG said;
+    if (!g_counts || *(volatile LONG *)GAME(PAUSES) < 1 || GetCurrentThreadId() == g_steps)
+    {
+        Sleep(13);
+        return;
+    }
+    /* (not for ever: a thread that is not there does not come by) */
+    while (g_stood - was < 2 && GetTickCount() - began < 700)
+        Sleep(1);
+    took = GetTickCount() - began;
+    if (took > 40 && InterlockedIncrement(&said) <= 20)
+        Log("mend the step of the world took ms=%lu%s", took, g_stood - was < 2 ? " in vain" : "");
+}
+
+static VOID WINAPI GameSleeps(DWORD ms)
+{
+    if (ms == 13)
+        WorldStands();
+    else
+        g_sleep(ms);
+}
+
+static int StepsStart(void)
+{
+    void **at = (void **)GAME(GAME_SLEEPS);
+    DWORD old;
+    g_sleep = (SleepFn)*at;
+    if ((FARPROC)g_sleep != GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "Sleep"))
+        return 0;
+    if (!Lead(0x8C0D8, 0x8BC60, (void *)ComesBy) || !Lead(0x8BD18, 0x8BC60, (void *)ComesBy))
+        return 0;
+    g_counts = 1;
+    if (!VirtualProtect(at, 8, PAGE_READWRITE, &old))
+        return 0;
+    InterlockedExchangePointer(at, (void *)GameSleeps);
+    VirtualProtect(at, 8, old, &old);
+    return 1;
+}
+
+/* the row: where it begins, where it ends, the places, its lock */
+#define JOBS 128
+typedef struct { DWORD first, end; struct { JobFn fn; void *data; } job[JOBS]; BYTE *lock; } Row;
+typedef void (*RowFn)(Row *row);
+static volatile RowFn g_jobs;
+
+static void Locked(Row *row, int on)
+{
+    if (row->lock)
+        ((void (*)(BYTE *))GAME(on ? 0x1A410 : 0x1A430))(row->lock);
+}
+
+/* a place becomes free: those before it move up, the row begins one place later (whoever adds to it only writes at its end) */
+static void Off(Row *row, DWORD at)
+{
+    Locked(row, 1);
+    for (; at != row->first; at = (at - 1) & (JOBS - 1))
+        row->job[at] = row->job[(at - 1) & (JOBS - 1)];
+    row->first = (row->first + 1) & (JOBS - 1);
+    Locked(row, 0);
+}
+
+/* in the place of FUN_10001ac10: those that are there now, each off the row when it is over (whoever has asked for it may be waiting for that) — or when it has ended in an exception */
+static void JobsDone(Row *row)
+{
+    DWORD at = row->first;
+    int left = (int)((row->end - at) & (JOBS - 1));
+    for (; left > 0; left--, at = (at + 1) & (JOBS - 1))
+    {
+        JobFn fn;
+        void *data;
+        int over = 1;
+        Locked(row, 1);
+        fn = row->job[at].fn;
+        data = row->job[at].data;
+        Locked(row, 0);
+        __try
+        {
+            over = !fn(data);
+        }
+        __finally
+        {
+            if (over)
+                Off(row, at);
+        }
+    }
+}
+
 /* (either place is taken a moment before it is known what stood there) */
 static void ToAnother(void *name, __int64 b, __int64 c)
 {
@@ -309,7 +459,7 @@ static void GameEnds(void)
         Sleep(0);
     Settle();
     /* (what is to be done with them in the main thread, too: on the way into another level the game does it itself) */
-    Sleep(13);
+    WorldStands();
     ((void (*)(void *))GAME(0x1AC10))(GAME(MAIN_QUEUE));
     g_ends();
 }
@@ -403,6 +553,49 @@ static int SoundsStart(void)
     return g_sounds_go && g_sound_ends && g_level_silent && g_level_sounds;
 }
 
+static const Site Clouds[] = {{"CloudPicture", 0xF5C20, 24, "53 56 48 8D A4 24 58 FF FF FF 66 0F 7F B4 24 90 00 00 00 48 89 4C 24 28"}};
+typedef void (*CloudFn)(BYTE *cloud, float since);
+static volatile CloudFn g_cloud;
+
+static void CloudPicture(BYTE *cloud, float since)
+{
+    while (!g_cloud)
+        Sleep(0);
+    if (since < 0)
+    {
+        /* (its colours: how many, then they; so many steps lives a particle of it) */
+        const BYTE *colours = PTRAT(cloud, 0x150);
+        float least = colours && colours[0] && (int)U32AT(cloud, 0x114) > 0 ? -0.99f * (int)U32AT(cloud, 0x114) / colours[0] : 0;
+        since = max(since, least);
+    }
+    g_cloud(cloud, since);
+}
+
+static const Site Grass[] = {{"GroundGoes", 0x1B78F0, 24, "53 57 56 41 54 41 55 41 56 48 8D 64 24 D8 48 89 CB 8B 43 70 67 8D 70 FF"}};
+#define DELETE_BUFFERS 0x498BC0     /* glDeleteBuffers in the game's table */
+#define BLOCKS 0x70                 /* of a ground: how many blocks, +8 their list */
+#define GRASS_BUFFER 0x1FAB8
+#define GRASS_ELSE 0x1FAC0
+typedef void (*GroundFn)(BYTE *ground);
+static volatile GroundFn g_ground_goes;
+
+/* in the thread that draws */
+static void GroundGoes(BYTE *ground)
+{
+    void (APIENTRY *give)(int, const DWORD *) = *(void (APIENTRY **)(int, const DWORD *))GAME(DELETE_BUFFERS);
+    int n = (int)U32AT(ground, BLOCKS), i;
+    BYTE **blocks = (BYTE **)PTRAT(ground, BLOCKS + 8);
+    while (!g_ground_goes)
+        Sleep(0);
+    for (i = 0; give && blocks && i < n; i++)
+        if (blocks[i] && U32AT(blocks[i], GRASS_BUFFER) && !PTRAT(blocks[i], GRASS_ELSE))
+        {
+            give(1, &U32AT(blocks[i], GRASS_BUFFER));
+            U32AT(blocks[i], GRASS_BUFFER) = 0;
+        }
+    g_ground_goes(ground);
+}
+
 static LONG CALLBACK Caught(EXCEPTION_POINTERS *what)
 {
     static volatile LONG count;
@@ -416,17 +609,25 @@ static LONG CALLBACK Caught(EXCEPTION_POINTERS *what)
 /* called once from the module's thread, after all the others: they look at the same places (eck_saves.c), and these are others from here on */
 void MendStart(BYTE *image)
 {
-    int pictures = PlacesRight(image, Pictures, sizeof Pictures / sizeof Pictures[0], "mend") && Detour(0x70E20, 6, (void *)LetPictureGo);
+    int pictures = PlacesRight(image, Pictures, sizeof Pictures / sizeof Pictures[0], "mend") && Detour(0x70E20, 6, (void *)LetPictureGo), locks;
+    if (pictures)
+        g_unlock = (UnlockFn)Detour(0x1A430, 5, (void *)Unlock);
+    locks = g_unlock != NULL;
     if (PlacesRight(image, Level, sizeof Level / sizeof Level[0], "mend"))
     {
         g_another = (AnotherFn)Detour(0x180920, 12, (void *)ToAnother);
         g_ends = (EndsFn)Detour(0x1258D0, 7, (void *)GameEnds);
+        g_jobs = (RowFn)Detour(0x1AC10, 7, (void *)JobsDone);
     }
     AddVectoredExceptionHandler(1, Caught);
     if (PlacesRight(image, Lamps, 1, "mend"))
         g_lamps = (LampsFn)Detour(0x1F6160, 5, (void *)LampsOfCells);
-    Log("mend on pictures=%d people=%d lamps=%d parts=%d reach=%d says=%d sounds=%d", pictures, g_another != NULL && g_ends != NULL, g_lamps != NULL,
+    if (PlacesRight(image, Clouds, 1, "mend"))
+        g_cloud = (CloudFn)Detour(0xF5C20, 10, (void *)CloudPicture);
+    if (PlacesRight(image, Grass, 1, "mend"))
+        g_ground_goes = (GroundFn)Detour(0x1B78F0, 5, (void *)GroundGoes);
+    Log("mend on pictures=%d people=%d lamps=%d clouds=%d parts=%d reach=%d says=%d sounds=%d steps=%d locks=%d grass=%d", pictures, g_another != NULL && g_ends != NULL, g_lamps != NULL, g_cloud != NULL,
         PlacesRight(image, Parts, 1, "mend") && Detour(0x103A90, 5, (void *)PartOfRecord) != NULL,
         PlacesRight(image, Reach, sizeof Reach / sizeof Reach[0], "mend") && ReachStart(), PlacesRight(image, Reports, sizeof Reports / sizeof Reports[0], "mend") && WriterStart(),
-        PlacesRight(image, Sounds, sizeof Sounds / sizeof Sounds[0], "mend") && SoundsStart());
+        PlacesRight(image, Sounds, sizeof Sounds / sizeof Sounds[0], "mend") && SoundsStart(), PlacesRight(image, Steps, sizeof Steps / sizeof Steps[0], "mend") && StepsStart(), locks, g_ground_goes != NULL);
 }

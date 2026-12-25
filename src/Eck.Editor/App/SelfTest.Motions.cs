@@ -202,14 +202,14 @@ public sealed partial class SelfTest
         var combo = w.AddReady("synced");
         await Frames(4);
         PlainShot(w, "window_series.png");
-        w.Edit(m => m.SetStrike(2, t => (t.Bone, t.From, t.To) = (MotionBody.LeftHand, 36, 40)));
+        w.Edit(m => m.SetStrike(2, t => (t.Bone, t.From, t.To) = (MotionBody.LeftHand, 28, 32)));
         await Frames(2);
         int three = w.Motion!.Motion.Strikes.Count;
         bool fine = MotionEdits.Problem(w.Motion) == null;
         w.Edit(m => m.SetStrike(1, t => t.Bone = 0));
         await Frames(2);
         Check("связка ударов: у движения их несколько, удар добавляется и убирается, остальные остаются на своих местах",
-            combo?.Motion.Strikes.Count == 2 && three == 3 && fine && w.Motion.Motion.Strikes.Select(t => t.From).SequenceEqual([16, 36]), $"{combo?.Motion.Strikes.Count} → {three} → {w.Motion.Motion.Strikes.Count}; {w.StateText}");
+            combo?.Motion.Strikes.Count == 2 && three == 3 && fine && w.Motion.Motion.Strikes.Select(t => t.From).SequenceEqual([9, 28]), $"{combo?.Motion.Strikes.Count} → {three} → {w.Motion.Motion.Strikes.Count}; {w.StateText}");
         w.Close();
         abilities.Close();
         if (before != null)

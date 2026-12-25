@@ -33,7 +33,8 @@ public static class OpenLevels
 
     /// <summary>
     /// The roofs of a level: nodes of its own named Roof… and Tower…. The name, the box round the mesh as it is (its file says another middle: <see cref="Island.RoofMaker"/>), the cells whose middle it
-    /// covers; a tower has no cells, it goes while it is between the camera and the player.
+    /// covers; a tower has no cells, it goes while it is between the camera and the player. A hill over a cellar (<see cref="Island.HillMaker"/>) goes on over the land: its cells are those its ceiling covers, and
+    /// after them stands how high that ceiling lies — who is higher stands on the hill.
     /// </summary>
     private static IEnumerable<string> RoofsOf(string level, RfcFile file)
     {
@@ -54,6 +55,14 @@ public static class OpenLevels
             var line = new StringBuilder(FormattableString.Invariant($"roof {level} {name} {lo.X:0.#} {lo.Y:0.#} {lo.Z:0.#} {hi.X:0.#} {hi.Y:0.#} {hi.Z:0.#}"));
             if (!tower)
             {
+                float? top = null;
+                // («Roof19b» — the plants on it)
+                if (file.Nodes.FirstOrDefault(n => n.Name.Text == "Lid" + name[4..].TrimEnd('b')) is { Mesh: { PositionStream: { } below, HasTriangles: true } } lid)
+                {
+                    (mesh, stream, place) = (lid.Mesh, below, lid.LocalMatrix);
+                    points = Enumerable.Range(0, stream.Count).Select(i => Vector3.Transform(stream.Vec3(i), place)).ToArray();
+                    top = points.Max(p => p.Y);
+                }
                 var of = mesh.List(stream.ListId)?.Indices;
                 var covered = new HashSet<(int, int)>();
                 for (int t = 0; t + 2 < mesh.Triangles.Length; t += 3)
@@ -69,6 +78,8 @@ public static class OpenLevels
                 }
                 foreach (var (c, r) in covered.Order())
                     line.Append(FormattableString.Invariant($" {c},{r}"));
+                if (top is { } height)
+                    line.Append(FormattableString.Invariant($" over {height:0.#}"));
             }
             yield return line.Append('\n').ToString();
         }

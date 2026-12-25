@@ -259,10 +259,10 @@ public class CeilingTests
     public void The_module_knows_a_lid_and_its_hill_by_the_names_the_kit_gives_them()
     {
         var root = new DirectoryInfo(AppContext.BaseDirectory);
-        while (!File.Exists(Path.Combine(root!.FullName, "src", "Eck.Core", "Levels", "Island", "RoofMaker.cs")))
+        while (!File.Exists(Path.Combine(root!.FullName, "src", "Eck.Core", "Levels", "Island", "HillMaker.cs")))
             root = root.Parent;
-        string maker = File.ReadAllText(Path.Combine(root.FullName, "src", "Eck.Core", "Levels", "Island", "RoofMaker.cs")), town = File.ReadAllText(Path.Combine(root.FullName, "src", "Eck.Core", "Levels", "Island", "IslandTown.cs"));
-        Assert.Contains("$\"Roof{number:00}\"", town);
+        string maker = File.ReadAllText(Path.Combine(root.FullName, "src", "Eck.Core", "Levels", "Island", "HillMaker.cs")), town = File.ReadAllText(Path.Combine(root.FullName, "src", "Eck.Core", "Levels", "Island", "IslandTown.cs"));
+        Assert.Contains("$\"Roof{++number:00}\"", town);
         Assert.Contains("\"Lid\" + name[4..]", maker);
         var module = Source("eck_ceiling.c");
         Assert.Contains("memcmp(lid + NAME, \"Lid\", 3)", module);

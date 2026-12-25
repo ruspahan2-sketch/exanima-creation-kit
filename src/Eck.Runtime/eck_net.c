@@ -348,6 +348,7 @@ typedef struct
 static Puppet *g_puppets;           /* MAX_PUPPETS; the first MAX_PLAYERS are the players by their places */
 static volatile LONG g_led;         /* how many bodies are led now */
 static int g_wanted;
+static int g_by_mod;             /* 1 - only while the mod of it is switched on */
 static int g_offered, g_offered_port, g_offered_most;    /* the menu may begin a game: with this port, for so many */
 static volatile LONG g_over;        /* it has been ended from the menu while a level is played: the thread of the world does the rest */
 static BYTE *g_scene;
@@ -2795,6 +2796,8 @@ static int Load(const wchar_t *dir)
             any = g_game.on = 1;
         else if (sscanf_s(line, "menu %d %d", &g_offered_port, &g_offered_most) == 2)
             menu = g_offered_port > 0 && g_offered_port < 65536 && g_offered_most > 1 && g_offered_most <= MAX_PLAYERS;
+        else if (sscanf_s(line, "mod %d", &g_by_mod) == 1)
+            ;
         else if (sscanf_s(line, "only %127s", g_game.at, (unsigned)sizeof g_game.at) == 1)
             ;       /* (for a try on one computer: nothing goes out) */
         else if (!strncmp(line, "say ", 4))
@@ -2831,6 +2834,8 @@ void NetLoad(BYTE *image, const wchar_t *dir)
 }
 
 int NetWanted(void) { return g_wanted; }
+/* the item of the first menu: in a player's copy «Сетевая игра» is one of the kit's mods (0.9.79, the user's point 91), switched on and off in the menu «Моды» */
+int NetThere(void) { return g_offered && (!g_by_mod || ModsFeature("network") == 1); }
 int NetOn(void) { return g_game.on && !g_over; }
 int NetHosts(void) { return g_game.host; }
 const char *NetAt(void) { return g_offered ? g_game.at : ""; }

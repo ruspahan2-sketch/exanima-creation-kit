@@ -61,7 +61,7 @@ public sealed class GameBuildWindow : Window
         _others = [.. (wish?.Mods ?? []).Where(File.Exists)];
         foreach (var feature in KitMods.All)
         {
-            var box = new CheckBox { Content = Ui.Text(KitMods.Manifest(feature).Name, 13), IsChecked = wish?.Kit.Contains(feature) ?? true, Tag = "build-kit-" + feature };
+            var box = new CheckBox { Content = Ui.Text(KitMods.Manifest(feature).Name, 13), IsChecked = wish == null || wish.Kit.Contains(feature) || !wish.KitKnown.Contains(feature), Tag = "build-kit-" + feature };
             ToolTip.SetTip(box, KitMods.About(feature) + ". Это отдельный мод: в игре он включается и выключается сам по себе");
             _kit.Add((feature, box));
         }
@@ -258,7 +258,7 @@ public sealed class GameBuildWindow : Window
 
     public GameBuildWish WishNow() => new()
     {
-        Name = (_name.Text ?? "").Trim(), Folder = FolderNow, StartLevel = _start.IsChecked == true, Kit = _kit.Where(k => k.Box.IsChecked == true).Select(k => k.Feature).ToList(), Mods = [.. _others],
+        Name = (_name.Text ?? "").Trim(), Folder = FolderNow, StartLevel = _start.IsChecked == true, Kit = _kit.Where(k => k.Box.IsChecked == true).Select(k => k.Feature).ToList(), KitKnown = [.. KitMods.All], Mods = [.. _others],
     };
 
     public async Task Build()

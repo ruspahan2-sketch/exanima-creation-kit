@@ -37,6 +37,50 @@ public sealed class GameBuildTests
         Assert.Contains("Обновите установщик", Assert.Throws<InvalidDataException>(() => ModPackage.Open(other)).Message);
     }
 
+    /// <summary>The user's point 91: the game together, saving and loading are mods like the views, and a copy has them unless its player does not want them.</summary>
+    [SkippableFact]
+    public void The_game_together_and_the_saves_are_mods_of_their_own()
+    {
+        Skip.IfNot(OperatingSystem.IsWindows());
+        Assert.Equal([KitMods.Network, KitMods.Saves, KitMods.Views], KitMods.All);
+        Assert.Equal([KitMods.Network, KitMods.Saves], KitMods.Usual);
+        using var t = new TempDir();
+        using var game = GameData.Open(GameInstall.TryOpen(ModShelfTests.FakeGame(t), out _)!);
+        var files = KitMods.All.Select(f => KitMods.Write(f, t.Sub("mods"))).ToList();
+        Assert.Equal(["Сетевая игра 1.0.eckmod", "Сохранение и загрузка 1.0.eckmod"], files.Take(2).Select(f => Path.GetFileName(f)!));
+        foreach (var (feature, file) in KitMods.All.Zip(files))
+        {
+            var m = ModPackage.Open(file);
+            Assert.Equal((feature, "eck." + feature, 0), (ModShelf.FeatureOf(m.Manifest), m.Manifest.Id, m.Manifest.Changes.Count));
+            Assert.Equal(KitMods.About(feature), Assert.Single(m.Lines));
+            Assert.NotEmpty(KitMods.Short(feature));
+        }
+        // they alone are enough for a copy, and change nothing in the number two players compare
+        var dir = t.Sub("Игра");
+        var made = ModInstaller.Install(game, files.Take(2).Select(ModPackage.Open).ToList(), dir, new ModInstallOptions { Plain = true, Helper = t.Sub("none.exe") });
+        Assert.Equal(2, made.Info.Mods.Count);
+        var shelf = ModShelf.Read(dir)!;
+        Assert.Equal(0u, shelf.Print);
+        Assert.All(shelf.Mods, m => Assert.True(m is { On: true, In: true, Way: ShelfWay.Module }));
+        // what the module reads beside them says that they go by their mods
+        Assert.Contains("mod 1", Encoding.Latin1.GetString(TogetherFile.Offer(byMod: true)).Split('\n'));
+        Assert.DoesNotContain("mod 1", Encoding.Latin1.GetString(TogetherFile.Offer()).Split('\n'));
+        Assert.Contains("mod 1", Encoding.Latin1.GetString(SlotsFile.Write(new SavesOf(true), quick: false, byMod: true)).Split('\n'));
+        Assert.DoesNotContain("mod 1", Encoding.Latin1.GetString(SlotsFile.Write(new SavesOf(true), quick: true)).Split('\n'));
+        // whoever installs again without one of them has it switched off; building anew out of the menu of the game leaves them alone
+        ModInstaller.Install(game, [ModPackage.Open(files[1])], dir, new ModInstallOptions { Plain = true, Helper = t.Sub("none.exe") });
+        Assert.Equal([(KitMods.SavesId, true), (KitMods.NetworkId, false)], ModShelf.Read(dir)!.Mods.Select(m => (m.Id, m.On)));
+        ModShelf.Switch(dir, KitMods.NetworkId, true);
+        ModShelf.Apply(dir);
+        Assert.All(ModShelf.Read(dir)!.Mods, m => Assert.True(m is { On: true, In: true }));
+        // one is switched off, and the others stay as they are
+        Assert.False(ModShelf.Switch(dir, KitMods.NetworkId, false)!.On);
+        Assert.True(ModShelf.Read(dir)!.Mods.Single(m => m.Id == KitMods.SavesId) is { On: true, In: true });
+        // a project that was built by 0.9.78 knew the views alone: what has come since goes with it
+        var wish = System.Text.Json.JsonSerializer.Deserialize<Projects.GameBuildWish>("{\"kit\":[]}", Projects.EckJson.Options)!;
+        Assert.Equal([KitMods.Views], wish.KitKnown);
+    }
+
     [SkippableFact]
     public void A_players_copy_has_the_key_and_the_item_of_the_views_in_its_own_language()
     {

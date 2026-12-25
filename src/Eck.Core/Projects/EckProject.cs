@@ -10,7 +10,7 @@ namespace Eck.Core.Projects;
 
 public static class KitInfo
 {
-    public const string Version = "0.9.78";
+    public const string Version = "0.9.79";
     public const string Name = "Exanima Creation Kit";
 }
 
@@ -77,6 +77,8 @@ public sealed class GameBuildWish
     public bool StartLevel { get; set; } = true;
     /// <summary>The kit's own mods that go with it (<see cref="Mods.KitMods"/>).</summary>
     public List<string> Kit { get; set; } = [];
+    /// <summary>Those that could be chosen then: one that has come since goes with it till somebody takes it out. (Till 0.9.78 there were the views alone.)</summary>
+    public List<string> KitKnown { get; set; } = ["views"];
     /// <summary>Files of other mods that go with it.</summary>
     public List<string> Mods { get; set; } = [];
 }

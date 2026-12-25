@@ -108,7 +108,7 @@ public sealed partial class IslandLevel
     private bool Grows(Vector2 p, float road, float house, float over = 50)
     {
         var (c, r) = CellOf(p);
-        if (_m.OwnerOf(c, r) != -1 || _walls[p.X, p.Y] < house || _road[p.X, p.Y] < road)
+        if (_m.OwnerOf(c, r) != -1 || _walls[p.X, p.Y] < house || _road[p.X, p.Y] < road || _hill.Contains((c, r)))
             return false;
         float h = Height(p);
         if (h < Sea + over || Vector2.Distance(p, At(Pond.C, Pond.R)) < (Pond.Radius + 0.7f) * Cell && h < Pond.Level + 6)

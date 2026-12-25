@@ -5,17 +5,26 @@ using Eck.Core.Projects;
 namespace Eck.Core.Mods;
 
 /// <summary>
-/// Mods of the kit's own (the user's point 85): each is a wish of its module and nothing more, a small file that goes beside any other mod or alone. It changes nothing of the game's, so it is switched in the menu «Моды»
-/// of the game at once, and players with it and without it play together.
+/// Mods of the kit's own (the user's points 85, 91): each is a wish of its module and nothing more, a small file that goes beside any other mod or alone. It changes nothing of the game's, so it is switched in the menu
+/// «Моды» of the game at once, and players with it and without it play together. Till 0.9.78 the game together and the places for saves were a part of every copy, and nobody found them among the mods.
 /// </summary>
 public static class KitMods
 {
     /// <summary>The views from behind the shoulder and out of the eyes: the name the module knows the wish by (<c>eck_play.c</c>).</summary>
     public const string Views = "views";
     public const string ViewsId = "eck.views";
+    /// <summary>«СЕТЕВАЯ ИГРА» in the first menu of the game (<c>eck_net.c</c>, <c>eck_menu.c</c>).</summary>
+    public const string Network = "network";
+    public const string NetworkId = "eck.network";
+    /// <summary>«СОХРАНИТЬ» and «ЗАГРУЗИТЬ» in the menus of the game (<c>eck_slots.c</c>).</summary>
+    public const string Saves = "saves";
+    public const string SavesId = "eck.saves";
 
     /// <summary>Those there are.</summary>
-    public static IReadOnlyList<string> All { get; } = [Views];
+    public static IReadOnlyList<string> All { get; } = [Network, Saves, Views];
+
+    /// <summary>Those a copy gets unless its player does not want them: every copy had them till 0.9.78.</summary>
+    public static IReadOnlyList<string> Usual { get; } = [Network, Saves];
 
     public static ModManifest Manifest(string feature) => feature switch
     {
@@ -27,6 +36,22 @@ public static class KitMods
             BuiltUtc = new DateTime(2026, 12, 25, 0, 0, 0, DateTimeKind.Utc),
             Game = new ModGameInfo { Version = "V 0.9.5.2g" },
         },
+        Network => new ModManifest
+        {
+            Format = ModManifest.FeatureFormat, Feature = Network, Id = NetworkId, Name = "Сетевая игра", NameEn = "Multiplayer", Author = "Exanima Creation Kit", Version = "1.0",
+            Description = "«Сетевая игра» в главном меню: создать игру или войти к другу по адресу, до четырёх игроков, дома или через интернет. Мод нужен каждому, кто играет вместе; остальные моды у всех — одинаковые.\n" +
+                          "\"Multiplayer\" in the main menu: host a game or join a friend's by its address, up to four players, at home or over the internet. Everybody who plays needs this mod; the other mods have to be the same for all.",
+            BuiltUtc = new DateTime(2026, 12, 26, 0, 0, 0, DateTimeKind.Utc),
+            Game = new ModGameInfo { Version = "V 0.9.5.2g" },
+        },
+        Saves => new ModManifest
+        {
+            Format = ModManifest.FeatureFormat, Feature = Saves, Id = SavesId, Name = "Сохранение и загрузка", NameEn = "Saving and loading", Author = "Exanima Creation Kit", Version = "1.0",
+            Description = "«Сохранить» и «Загрузить» в меню игры: десять мест с картинкой, уровнем и временем. Перед загрузкой то, что было, откладывается само. Сохранения остаются, и когда мод выключен.\n" +
+                          "\"Save\" and \"Load\" in the menu of the game: ten places with a picture, the level and the time. Before loading, what you had is put aside by itself. The saves stay when the mod is off.",
+            BuiltUtc = new DateTime(2026, 12, 26, 0, 0, 0, DateTimeKind.Utc),
+            Game = new ModGameInfo { Version = "V 0.9.5.2g" },
+        },
         _ => throw new ArgumentException($"Мода комплекта «{feature}» нет"),
     };
 
@@ -34,6 +59,17 @@ public static class KitMods
     public static string About(string feature) => feature switch
     {
         Views => "Виды из-за плеча и из глаз: клавиша G и меню игры; включается и выключается в меню «Моды»",
+        Network => "Сетевая игра: до четырёх игроков, из главного меню; включается и выключается в меню «Моды»",
+        Saves => "Сохранение и загрузка: десять мест в меню игры; включается и выключается в меню «Моды»",
+        _ => feature,
+    };
+
+    /// <summary>The same in a few words, beside its button in the installer.</summary>
+    public static string Short(string feature) => feature switch
+    {
+        Views => "клавиша G в игре",
+        Network => "до четырёх игроков, из главного меню",
+        Saves => "десять мест в меню игры",
         _ => feature,
     };
 

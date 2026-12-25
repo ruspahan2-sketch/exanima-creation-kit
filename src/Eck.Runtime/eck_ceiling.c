@@ -207,7 +207,7 @@ static void Bearing(const BYTE *thing, int depth)
 }
 
 /* the corners of a node of the level's, where they are in it; the caller frees them */
-static Point *There(const BYTE *node, int *corners)
+Point *CeilingPoints(const BYTE *node, int *corners)
 {
     const BYTE *shape = PTRAT(node, MODEL) ? PTRAT(node, MODEL) : node;
     const float *way = (const float *)(node + WAY);
@@ -238,7 +238,7 @@ static void Lids(const BYTE *on, BYTE *under, int across, int down)
         Point *points;
         if (!lid || memcmp(lid + NAME, "Lid", 3) || lid[NAME + 3] < '0' || lid[NAME + 3] > '9')
             continue;
-        points = There(lid, &corners);
+        points = CeilingPoints(lid, &corners);
         for (k = 0; k + 2 < corners; k += 3)
         {
             const float *a = points[k].p, *b = points[k + 1].p, *c = points[k + 2].p;
@@ -271,7 +271,7 @@ static void Hills(const BYTE *on)
         for (k = 0; roof && !memcmp(roof + NAME, "Roof", 4) && k < g_lid_count; k++)
             if (!strncmp((const char *)roof + NAME + 4, (const char *)g_lids[k] + NAME + 3, 12))
             {
-                points = There(roof, &corners);
+                points = CeilingPoints(roof, &corners);
                 VaultHill(points, corners);
                 free(points);
             }

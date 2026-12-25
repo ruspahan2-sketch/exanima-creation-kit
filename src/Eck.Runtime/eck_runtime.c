@@ -27,6 +27,7 @@
 #include "eck_mend.h"
 #include "eck_ceiling.h"
 #include "eck_open.h"
+#include "eck_hill.h"
 #include "eck_fast.h"
 #include "eck_hide.h"
 #include "eck_shade.h"
@@ -359,6 +360,7 @@ static DWORD WINAPI Worker(LPVOID param)
     BodyLoad((BYTE *)image, dir);
     HeroStart((BYTE *)image, dir);
     OpenStart((BYTE *)image, dir);
+    HillStart((BYTE *)image);
     CeilingStart((BYTE *)image);
     WordsStart((BYTE *)image, dir);
     SkyStart((BYTE *)image, dir);

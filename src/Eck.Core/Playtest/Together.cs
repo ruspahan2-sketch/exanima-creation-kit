@@ -88,15 +88,18 @@ public static class TogetherFile
 
     /// <summary>
     /// The same file where nobody plays together yet: the first menu of the game has «СЕТЕВАЯ ИГРА», and a game is opened or joined there (0.9.78). <paramref name="content"/> — what is played, when no list of mods says so (the
-    /// kit's test copy). <paramref name="only"/> — for two games on one computer: this address and no other.
+    /// kit's test copy). <paramref name="only"/> — for two games on one computer: this address and no other. <paramref name="byMod"/> — a player's copy: it is there while the mod
+    /// <see cref="Mods.KitMods.Network"/> is switched on.
     /// </summary>
-    public static byte[] Offer(uint content = 0, int port = DefaultPort, int most = MostPlayers, string? only = null)
+    public static byte[] Offer(uint content = 0, int port = DefaultPort, int most = MostPlayers, string? only = null, bool byMod = false)
     {
         var t = new StringBuilder("eck-net 1\n");
         t.Append(CultureInfo.InvariantCulture, $"content {content:x8}\nmenu {port} {most}\n");
         t.Append(only == ThisComputer ? "shots 2 50\n" : "shots 3 90\n");
         if (only != null)
             t.Append("only ").Append(only).Append('\n');
+        if (byMod)
+            t.Append("mod 1\n");
         return Encoded(t);
     }
 

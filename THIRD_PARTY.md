@@ -31,10 +31,14 @@ Exanima Creation Kit and its mod installer are built with the libraries below (N
 
 **Sounds of water.** Steps in water, splashes and falls are cut from a recording made by the author of the kit. Waves, surf, pond, brook, bubbles and the hum under water are Sound Effects by SummersSound (Summers Creative Media Ltd., the "Water" set, © 2026): they may be used and altered in one's own projects, but the original recordings may not be distributed on their own. The voice of a drowning man comes from "Water Splash and sand footsteps" by Peludo, CC0 1.0 (opengameart.org).
 
-**Close-combat movements.** "Spinning Kick" and "Kip-Up" come from Mixamo (Adobe): allowed in one's own games and mods, not as separate files. "Spinning Backfist" and "Prone Roll" were made by the author of the kit (GEM-X and Kimodo by NVIDIA, which claims no rights to the resulting movements). The other eight are based on "FS - Melee Combat System" (Fantacode Studios, Unity Asset Store) and are to be replaced with freely licensed ones.
+**Close-combat movements.**
+- "Flying Kick", "Lunging Combo", "Left Hook", "Counter Hook", "Uppercut Combo", "Guard" and "Kick Evasion" are adapted from motion capture of the Open Motion Project, Advanced Computing Center for the Arts and Design (ACCAD), The Ohio State University, https://accad.osu.edu/research/motion-lab/mocap-system-and-data, licensed under [Creative Commons Attribution 3.0](https://creativecommons.org/licenses/by/3.0/). Changes: parts of the takes were cut out, mirrored, joined, stretched into lunges, lowered and fitted to the body of the game. `research/tools/MotionMaker/Recipes.cs` says which part of which take each of them is made of.
+- "Leg Sweep" is the kit's own: put together out of numbers (`research/tools/MotionMaker/Sweep.cs`).
+- "Spinning Backfist" and "Prone Roll" were made by the author of the kit (GEM-X and Kimodo by NVIDIA, which claims no rights to the resulting movements).
+- "Spinning Kick" and "Kip-Up" come from Mixamo (Adobe): allowed in one's own games and mods, not as separate files.
 
 ## What is missing from the sources
 
-`src/Eck.Core/Levels/WaterSounds.bin` and ten of the twelve files in `src/Eck.Core/Motions/Ready` are left out: they may not be handed out as separate files. The editor builds without them; water is then silent in the games it makes, and there are two close-combat moves ("Spinning Backfist" and "Prone Roll").
+`src/Eck.Core/Levels/WaterSounds.bin` and two of the twelve files in `src/Eck.Core/Motions/Ready` (`kick.emc` and `kipup.emc`) are left out: they may not be handed out as separate files. The editor builds without them; water is then silent in the games it makes, and "Spinning Kick" and "Kip-Up" are not among the close-combat moves.
 
 Tools used during development and not included: innoextract 1.9 (zlib), fontTools 4.69.1 (MIT).

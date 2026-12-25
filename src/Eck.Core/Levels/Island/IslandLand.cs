@@ -83,13 +83,13 @@ public sealed partial class IslandLevel
 
     internal static float Rough(float x, float z, float size, int seed) => Noise(x, z, size, seed) * 0.6f + Noise(x, z, size * 0.47f, seed + 1) * 0.28f + Noise(x, z, size * 0.21f, seed + 2) * 0.12f;
 
-    private static float Smooth(float a, float b, float v)
+    internal static float Smooth(float a, float b, float v)
     {
         float t = Math.Clamp((v - a) / (b - a), 0, 1);
         return t * t * (3 - 2 * t);
     }
 
-    private static float Lerp(float a, float b, float t) => a + (b - a) * t;
+    internal static float Lerp(float a, float b, float t) => a + (b - a) * t;
 
     /// <summary>The place of a point given in cells.</summary>
     public static Vector2 At(float c, float r) => new((c - Cells / 2) * Cell, (r - Cells / 2) * Cell);
@@ -326,6 +326,8 @@ public sealed partial class IslandLevel
     }
 
     private (int C0, int R0, int C1, int R1) _crypt;
+    /// <summary>The cells the hill over the crypt covers: its halls and what lies between them.</summary>
+    private HashSet<(int, int)> _hill = [];
     private float CryptHill(float x, float z)
     {
         float c = x / Cell + Cells / 2, r = z / Cell + Cells / 2;
@@ -414,6 +416,27 @@ public sealed partial class IslandLevel
                     ground.Lay(Rock, gx, gz, Smooth(0.62f, 1.05f, slope + Noise(p.X, p.Y, 260, 61) * 0.12f) * 0.95f);
             }
         });
+    }
+
+    /// <summary>
+    /// At the walls of the crypt the land falls straight down to its floors. On such a slope the brushes of the game lay rock, whatever is painted there, and rock stands up to 80 cm higher than the land is said to be
+    /// (<see cref="GroundRelief"/>): its teeth came out of the turf of the hill [SEEN: 25.12.2026]. Where the turf covers it there is a pavement now, which is flat - and which every block there has already, under
+    /// the halls: there is room for eleven paints in one.
+    /// </summary>
+    private void PaintUnderHill()
+    {
+        var ground = _m.Ground;
+        var cells = Piece(Crypt).Cells.Values.Select(c => _m.Corner(c.Column, c.Row)).Select(c => new Vector2(c.X, c.Z)).ToArray();
+        var (lo, hi) = (cells.Aggregate(Vector2.Min) - new Vector2(200), cells.Aggregate(Vector2.Max) + new Vector2(Cell + 200));
+        var ((x0, z0), (x1, z1)) = (ground.VertexAt(lo.X, lo.Y), ground.VertexAt(hi.X, hi.Y));
+        for (int gz = z0; gz <= z1; gz++)
+            for (int gx = x0; gx <= x1; gx++)
+            {
+                var p = ground.PlaceOf(gx, gz);
+                float away = cells.Min(c => new Vector2(MathF.Max(MathF.Max(c.X - p.X, p.X - c.X - Cell), 0), MathF.Max(MathF.Max(c.Y - p.Y, p.Y - c.Y - Cell), 0)).Length());
+                if (OwnerOfVertex(gx, gz) <= 0 || gx % GroundCanvas.T <= 2 || gz % GroundCanvas.T <= 2 || gx % GroundCanvas.T >= GroundCanvas.T - 2 || gz % GroundCanvas.T >= GroundCanvas.T - 2)
+                    ground.Lay(Pavement, gx, gz, Smooth(100, 60, away) * Smooth(272, 288, MathF.Max(ground.Heights[gz * ground.W + gx], ground.HeightAt(p.X, p.Y))));
+            }
     }
 
     private int OwnerOfVertex(int gx, int gz) => _m.OwnerOf(Math.Min(gx / GroundCanvas.T, Cells - 1), Math.Min(gz / GroundCanvas.T, Cells - 1));

@@ -87,6 +87,7 @@ void MotionsForget(void);
 int NetWanted(void);
 int NetOn(void);            /* 1 — a game together is on: it is played, or is being gathered in the first menu */
 /* the menu of the game begins and ends it (eck_menu.c); 0 — it could not be. All of these for the main thread */
+int NetThere(void);                         /* 1 — the first menu offers it: it is allowed, and the kit's mod of it is on */
 int NetOffered(int *port, int *most);       /* 1 — the kit's file allows it: with this port, for so many players */
 const char *NetAt(void);                    /* the only address it listens at and looks at; empty — all of them */
 int NetHost(const char *name, int port);

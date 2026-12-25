@@ -15,6 +15,10 @@
  * middle of its box is in (FUN_100148280); the kit writes a middle that lies in the street, so that a roof is drawn with the street, and where it truly is is told when the level is there. (Its own middle, +0x10, stays as it
  * is: a level that comes back from a save gives its nodes to the rooms after that, by just this one. Till 0.9.77 it was changed too, and after F9 the towers were gone: they stand in cells of no room)
  *
+ * Rooms on a hill (0.9.79). By the cells a place on the hill over the crypt is in the hall below. The hand reaches only what is in his own room or in the next one through an open door (FUN_100143290): a sword
+ * dropped a step away was in another one there and could not be picked up. And between the halls there are cells of no room at all: for them that function reads what lies before its list of rooms. SEEN: with
+ * the pointer over anything, an exception in every picture, and the player stood still till the pointer was taken away. Now the hill is a place under the sky, and such a cell belongs to the street.
+ *
  * What is small and far. A view along the ground has a quarter of the island before it, and the game draws every stone and every jug with a call of its own: 4 frames a second with the town ahead, three
  * quarters of the time in the driver under FUN_10004e610 (SEEN, sampled): 14 000 things in sight. What lies behind the end of the haze or would be a few dots on the screen is left out there
  * (FUN_100058cd0 has just said what is in sight), and in the map of the sun's shadows as well.
@@ -77,6 +81,8 @@ static const Site Places[] = {
 #define SCENE_OF 0x220
 #define SCENE_SEEN 0x1F0        /* of the view: the scene it shows */
 
+static const Site Between[] = {{"SameRoom", 0x143290, 24, "53 57 56 48 8D 64 24 D0 48 89 CB 48 89 D6 4C 89 C7 F3 0F 10 06 F3 0F 59"}};
+
 static const Site Seen[] = {{"RoomsSeen", 0x143C20, 24, "53 57 56 41 54 41 55 41 56 41 57 48 8D 64 24 90 48 89 4C 24 20 49 89 D7"}};
 
 #define MOST 32
@@ -89,10 +95,10 @@ static BYTE *volatile g_graph;          /* its rooms, and which of them are unde
 static BYTE g_sky[MOST_ROOMS];
 static short g_span[MOST_ROOMS][4];      /* the first and the last column and row of a room */
 
-/* a roof or a tower: of which level, its node's name, its true box, the cells under it (a tower has none) */
+/* a roof or a tower: of which level, its node's name, its true box, the cells under it (a tower has none). `over` - a hill over a cellar: whoever is higher stands on it (0 - nobody stands on this one) */
 #define MOST_ROOFS 512
 #define CELLS 128
-typedef struct { char level[17], name[17]; float lo[3], hi[3]; int count; short cell[CELLS][2]; BYTE *node; } Roof;
+typedef struct { char level[17], name[17]; float lo[3], hi[3], over; int count; short cell[CELLS][2]; BYTE *node; } Roof;
 static Roof *g_roofs;
 static int g_roof_count;
 
@@ -100,6 +106,8 @@ typedef __int64 (*ReadFn)(void *stream, const char *name);
 typedef void (*BuildFn)(void *to, BYTE *level, void *things);
 typedef BYTE *(*BuilderFn)(BYTE *level);
 typedef char (*SeenFn)(BYTE *rooms, char *settled);
+typedef __int64 (*BetweenFn)(BYTE *rooms, const float *from, const float *to);
+static volatile BetweenFn g_between;
 static volatile ReadFn g_read;
 static volatile BuildFn g_build;
 static volatile SeenFn g_seen;
@@ -275,22 +283,103 @@ int OpenRoof(const BYTE *node)
         return 0;
     for (i = 0; i < g_roof_count; i++)
         if (g_roofs[i].node == node)
-            return 1;
+            return !(g_roofs[i].over > 0) || (U32AT(node, 0x0C) & 0x200000) != 0;       /* (not the plants on a hill) */
     return 0;
 }
 
-/* (over a room under the ground one may stand on its hill) */
-int OpenHere(const float *at)
+/* over a room under the ground one may stand on its hill. (Till 0.9.78 that began 60 cm under its highest place: lower down the hill melted away under him who stood on it, and he hung in the air over the crypt) */
+static int OnTop(const Roof *r, float height) { return height > (r->over > 0 ? r->over : r->hi[1] - 60); }
+
+/* the room of a place (from 1), 0 - it is in none; and whether that is in a cellar, above its ceiling */
+static int RoomAt(const float *at, int *above)
 {
     const BYTE *rooms = g_graph;
     const DWORD *of = rooms ? (const DWORD *)PTRAT(rooms, ROOM_OF_CELL) : NULL;
-    int across = rooms ? (int)U32AT(rooms, ACROSS) : 0, down = rooms ? (int)U32AT(rooms, DOWN) : 0, c, r, room;
-    if (!g_whole || !of)
-        return 1;
-    c = (int)floorf(at[0] / 600) + across / 2, r = (int)floorf(at[2] / 600) + down / 2;
-    if (c < 0 || r < 0 || c >= across || r >= down || (room = (int)of[r * across + c]) <= 0 || room > MOST_ROOMS || g_sky[room - 1])
-        return 1;
-    return g_across == across && g_down == down && g_house[r * across + c] && at[1] > g_roofs[g_house[r * across + c] - 1].hi[1] - 60;
+    int across = rooms ? (int)U32AT(rooms, ACROSS) : 0, down = rooms ? (int)U32AT(rooms, DOWN) : 0, c = (int)floorf(at[0] / 600) + across / 2, r = (int)floorf(at[2] / 600) + down / 2, room;
+    *above = 0;
+    if (!of || c < 0 || r < 0 || c >= across || r >= down || (room = (int)of[r * across + c]) <= 0 || room > MOST_ROOMS)
+        return 0;
+    *above = g_across == across && g_down == down && g_house[r * across + c] && OnTop(&g_roofs[g_house[r * across + c] - 1], at[1]);
+    return room;
+}
+
+int OpenHere(const float *at)
+{
+    int above = 0, room = g_whole ? RoomAt(at, &above) : 0;
+    return !room || g_sky[room - 1] || above;
+}
+
+/* 1 - the place lies in one of the cells of the level at all */
+static int InCells(const BYTE *rooms, const float *at)
+{
+    int across = (int)U32AT(rooms, ACROSS), down = (int)U32AT(rooms, DOWN);
+    float c = at[0] / 600 + across / 2, w = at[2] / 600 + down / 2;
+    return c >= 0 && w >= 0 && c < across && w < down;
+}
+
+/* 1 - somebody at `from` could reach `to` */
+static __int64 SameRoom(BYTE *rooms, const float *from, const float *to)
+{
+    while (!g_between)
+        Sleep(0);
+    /* (the pointer may be on the sea far out, behind the last of the cells: the game looks for its cell all the same, before the beginning of their list) */
+    if (rooms && (!InCells(rooms, from) || !InCells(rooms, to)))
+        return 0;
+    if (g_whole && rooms && rooms == g_graph)
+    {
+        int above[2], room = RoomAt(from, &above[0]);
+        RoomAt(to, &above[1]);
+        if (!room || above[0] || above[1])
+            return OpenHere(from) && OpenHere(to);
+    }
+    return g_between(rooms, from, to);
+}
+
+static Roof *Hill(void)
+{
+    int i;
+    for (i = 0; g_whole && g_across && i < g_roof_count; i++)
+        /* (the plants on it have a node of their own) */
+        if (g_roofs[i].node && g_roofs[i].over > 0 && g_roofs[i].count && (U32AT(g_roofs[i].node, 0x0C) & 0x200000))
+            return &g_roofs[i];
+    return NULL;
+}
+
+int OpenHalf(int down) { return (down ? g_down : g_across) / 2; }
+
+float OpenBeside(const float *at)
+{
+    const Roof *r = Hill();
+    int c = (int)floorf(at[0] / 600) + g_across / 2, w = (int)floorf(at[2] / 600) + g_down / 2, k;
+    for (k = 0; r && k < r->count; k++)
+        if (abs(r->cell[k][0] - c) <= 1 && abs(r->cell[k][1] - w) <= 1)
+            return r->over;
+    return 0;
+}
+
+const BYTE *OpenHillNode(short (**cells)[2], int *count)
+{
+    Roof *r = Hill();
+    *cells = r ? r->cell : NULL;
+    *count = r ? r->count : 0;
+    return r ? r->node : NULL;
+}
+
+float OpenHill(float box[4])
+{
+    const Roof *r = Hill();
+    int k, lo[2], hi[2];
+    if (!r)
+        return 0;
+    lo[0] = hi[0] = r->cell[0][0], lo[1] = hi[1] = r->cell[0][1];
+    for (k = 1; k < r->count; k++)
+    {
+        lo[0] = min(lo[0], r->cell[k][0]), lo[1] = min(lo[1], r->cell[k][1]);
+        hi[0] = max(hi[0], r->cell[k][0]), hi[1] = max(hi[1], r->cell[k][1]);
+    }
+    for (k = 0; k < 2; k++)
+        box[k] = (lo[k] - OpenHalf(k)) * 600.0f, box[2 + k] = (hi[k] + 1 - OpenHalf(k)) * 600.0f;
+    return r->over;
 }
 
 /* the map of the sun's shadows takes in all that lies in its light: what cannot be seen throws no shadow that could be, nor what is in a house that is not drawn - its roof and its walls to the street do
@@ -340,13 +429,17 @@ static int FindRoofs(BYTE *on)
             if (strncmp(r->name, (char *)node + NAME, 16) || _stricmp(r->level, g_name))
                 continue;
             r->node = node;
+            found++;
+            /* What one stands on is asked for by the box in its own space, its middle +0x10 with this half: the file's own holds it. (0.9.78 wrote the true half beside the file's middle, and along two sides of the
+               hill over the crypt, five metres wide, one fell through it) */
+            if (U32AT(node, 0x0C) & 0x200000)
+                continue;
             for (a = 0; a < 3; a++)
             {
                 F32AT(node, MIDDLE_THERE + a * 4) = (r->lo[a] + r->hi[a]) / 2;
                 half[a] = F32AT(node, HALF + a * 4) = (r->hi[a] - r->lo[a]) / 2;
             }
             F32AT(node, RADIUS) = sqrtf(half[0] * half[0] + half[1] * half[1] + half[2] * half[2]);
-            found++;
         }
     }
     return found;
@@ -404,6 +497,25 @@ static void LevelBuilt(void *to, BYTE *level, void *things)
             roofs += FindRoofs(PTRAT(room, i * ROOM_SIZE + PART));
         Log("open rooms=%d sky=%d roofs=%d", (int)U32AT(rooms, ROOMS), count, roofs);
         Houses(rooms);
+        /* (between the halls under a hill there are cells of no room: they go to the street, the largest of those under the sky) */
+        {
+            static int size[MOST_ROOMS];
+            float box[4];
+            DWORD street = 0;
+            int half[2] = {(int)U32AT(rooms, ACROSS) / 2, (int)U32AT(rooms, DOWN) / 2}, gone = 0;
+            memset(size, 0, sizeof size);
+            for (i = 0; of && i < cells; i++)
+                if (of[i] && of[i] <= MOST_ROOMS && g_sky[of[i] - 1] && ++size[of[i] - 1] > (street ? size[street - 1] : 0))
+                    street = of[i];
+            for (i = 0; of && street && OpenHill(box) > 0 && i < cells; i++)
+            {
+                float x = ((int)(i % U32AT(rooms, ACROSS)) - half[0] + 0.5f) * 600, z = ((int)(i / U32AT(rooms, ACROSS)) - half[1] + 0.5f) * 600;
+                if (!of[i] && x > box[0] && z > box[1] && x < box[2] && z < box[3])
+                    of[i] = street, gone++;
+            }
+            if (gone)
+                Log("open cells of no room under a hill: %d", gone);
+        }
         g_graph = rooms;
     }
     __except (EXCEPTION_EXECUTE_HANDLER)
@@ -484,6 +596,12 @@ void OpenRooms(BYTE *rooms)
         if (!look)
             return;
         memcpy(him, look + 0x64, 12);
+        /* (what the game looks at comes after him, slowly, up a slope: it is still under the hill when he stands on it) */
+        {
+            const float *feet = (const float *)(PTRAT(GAME(PLAYER), 0) + 0xADC);
+            if (fabsf(feet[0] - him[0]) + fabsf(feet[2] - him[2]) < 300)
+                him[1] = max(him[1], feet[1]);
+        }
         column = (int)floorf(him[0] / 600) + (int)U32AT(rooms, ACROSS) / 2;
         row = (int)floorf(him[2] / 600) + (int)U32AT(rooms, DOWN) / 2;
         for (i = 0; i < g_roof_count; i++)
@@ -494,8 +612,7 @@ void OpenRooms(BYTE *rooms)
                 continue;
             for (k = 0; above && k < r->count && !off; k++)
                 off = r->cell[k][0] == column && r->cell[k][1] == row;
-            /* (one can stand on the hill over the crypt: only who is under it) */
-            if (off && him[1] > r->hi[1] - 60)
+            if (off && OnTop(r, him[1]))
                 off = 0;
             if (above && !r->count && view)
             {
@@ -557,6 +674,7 @@ static int Load(const wchar_t *dir)
             r->cell[r->count++][1] = (short)w;
             at += used;
         }
+        sscanf_s(line + at, " over %f", &r->over);
         g_roof_count++;
     }
     fclose(f);
@@ -570,6 +688,8 @@ void OpenStart(BYTE *image, const wchar_t *dir)
     g_build = (BuildFn)Detour(0x148790, 12, (void *)LevelBuilt);
     g_read = (ReadFn)Detour(0x17FEA0, 9, (void *)LevelRead);
     g_ready = g_build && g_read;
+    if (PlacesRight(image, Between, 1, "open"))
+        g_between = (BetweenFn)Detour(0x143290, 8, (void *)SameRoom);
     Log("open on levels=%d roofs=%d ok=%d", g_count, g_roof_count, g_ready);
 }
 
