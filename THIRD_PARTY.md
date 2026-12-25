@@ -1,64 +1,40 @@
-# Сторонние библиотеки / Third-party libraries
+# Third-party work
 
-Exanima Creation Kit и «Установщик модов Exanima» собраны с этими готовыми библиотеками (NuGet). Все допускают
-раздачу в составе программы; тексты лицензий — на страницах пакетов, у BepuPhysics (Apache-2.0) — рядом с этим
-файлом, `BepuPhysics-Apache-2.0.txt`, у meshoptimizer, который есть и в модуле игры, — `meshoptimizer-MIT.txt`.
+Exanima Creation Kit and its mod installer are built with the libraries below (NuGet). All of them may be distributed as part of a program. The licence texts are on the packages' pages; those that have to travel with the program lie next to it as `*.txt` files.
 
-| Библиотека | Версия | Лицензия | Где |
+| Library | Version | Licence | Used for |
 |---|---|---|---|
-| Avalonia, Avalonia.Desktop, Avalonia.Themes.Fluent | 12.2.2 | MIT | окна редактора и установщика |
-| SkiaSharp, HarfBuzzSharp (через Avalonia) | 3.119 / 8.3 | MIT | отрисовка окон |
-| Silk.NET.OpenGL | 2.23.0 | MIT | 3D-вид редактора |
-| BCnEncoder.Net | 2.3.0 | MIT или Unlicense | текстуры BC1–BC5 |
-| CommunityToolkit.HighPerformance (через BCnEncoder.Net) | 8.4.0 | MIT | — |
-| SharpGLTF.Toolkit / SharpGLTF.Core | 1.0.7 | MIT | выгрузка моделей в GLB, чтение своих моделей GLB и glTF |
-| StbImageSharp | 2.30.16 | Unlicense или MIT | чтение PNG |
-| StbImageWriteSharp | 1.16.7 | общественное достояние (stb) | запись PNG |
-| BepuPhysics, BepuUtilities | 2.4.0 | Apache-2.0 | «Физика» в 3D-виде редактора (0.9.50) |
-| Meshoptimizer.NET (BoyBaykiller) с meshoptimizer (Arseny Kapoulkine) | 1.0.7 | MIT | упрощённые копии дальних предметов в 3D-виде редактора (0.9.76) |
-| meshoptimizer (Arseny Kapoulkine) | 0.25 | MIT | то же в модуле игры: копии дали для видов из-за плеча и из глаз (0.9.78); исходники — `src/Eck.Runtime/thirdparty/meshoptimizer` |
-| BsDiff (LogosBible) | 1.1.0 | MIT | разница файлов в модах (bsdiff 4) |
-| SharpZipLib (через BsDiff) | 1.4.2 | MIT | сжатие bzip2 внутри разницы |
+| Avalonia, Avalonia.Desktop, Avalonia.Themes.Fluent | 12.2.2 | MIT | windows of the editor and the installer |
+| SkiaSharp, HarfBuzzSharp (through Avalonia) | 3.119 / 8.3 | MIT | drawing the windows |
+| Silk.NET.OpenGL | 2.23.0 | MIT | the editor's 3D view |
+| BCnEncoder.Net | 2.3.0 | MIT or Unlicense | BC1–BC5 textures |
+| CommunityToolkit.HighPerformance (through BCnEncoder.Net) | 8.4.0 | MIT | — |
+| SharpGLTF.Toolkit, SharpGLTF.Core | 1.0.7 | MIT | exporting models to GLB, reading your own GLB and glTF models |
+| StbImageSharp | 2.30.16 | Unlicense or MIT | reading PNG |
+| StbImageWriteSharp | 1.16.7 | public domain (stb) | writing PNG |
+| BepuPhysics, BepuUtilities | 2.4.0 | Apache-2.0 | the "Physics" mode of the 3D view |
+| Meshoptimizer.NET (BoyBaykiller) with meshoptimizer (Arseny Kapoulkine) | 1.0.7 | MIT | simplified copies of distant things in the editor |
+| meshoptimizer (Arseny Kapoulkine) | 0.25 | MIT | the same in the game module; sources in `src/Eck.Runtime/thirdparty/meshoptimizer` |
+| BsDiff (LogosBible) | 1.1.0 | MIT | differences between files in mods (bsdiff 4) |
+| SharpZipLib (through BsDiff) | 1.4.2 | MIT | bzip2 inside those differences |
 
-Модуль игры `runtime/eck_runtime.dll` (0.9.22, свой код на C, собран MSVC со статической библиотекой C) сверяет код
-игры по шаблонам байтов из адресной библиотеки Hearth Loader (Copyright (c) 2026 ColtonDev, лицензия MIT,
-github.com/cmfyanon12/Hearth_Loader, nexusmods.com/exanima/mods/26): четыре шаблона и два адреса для сборки 0.9.5.2. Код Hearth Loader в модуль не входит.
+**The game module** (`runtime/eck_runtime.dll`) is the kit's own C code, built with MSVC and its static C library. It recognises the game's build by byte patterns from the address library of Hearth Loader (Copyright (c) 2026 ColtonDev, MIT, github.com/cmfyanon12/Hearth_Loader): four patterns and two addresses for build 0.9.5.2. No code of Hearth Loader is included.
 
-Файлы игры Exanima (Bare Mettle Entertainment) в комплект и в моды не входят: комплект читает их из игры,
-установленной у пользователя.
+**Files of Exanima** (Bare Mettle Entertainment) are not part of the kit or of mods made with it: the kit reads them from the game installed on your computer. The editor's game-like look also takes its font and frames from there at run time.
 
-Оформление редактора как в игре (0.9.7): шрифт и картинки (рамки, заголовок) читаются из игры на компьютере
-пользователя; шрифт с русскими буквами — из русификатора сообщества, установленного пользователем. Шрифт TrueType
-редактор делает сам у пользователя (`userdata\fonts`); ни шрифт, ни картинки в комплект не входят.
+**Fonts.**
+- Tenor Sans, Copyright (c) 2011 Denis Masharov, SIL Open Font License 1.1: the editor's smooth font, embedded unchanged. Licence: `TenorSans-OFL.txt`.
+- The Russian letters the kit adds to a copy of the game are made from Linux Biolinum 1.1.8, Copyright (c) 2003–2012 Philipp H. Poll, and the letters of its menu from Gentium Plus Bold 6.101, Copyright (c) 2003–2022 SIL International, both SIL Open Font License 1.1. Only pictures of the letters are included. Licence: `RussianLetters-OFL-1.1.txt`.
+- The Russian translation of the game is the kit's own; no other translation was used.
 
-Гладкий шрифт редактора (0.9.50) — Tenor Sans, Copyright (c) 2011 Denis Masharov, лицензия SIL Open Font License 1.1
-(fonts.google.com/specimen/Tenor+Sans): файл шрифта вшит в программу без изменений, текст лицензии — `TenorSans-OFL.txt`
-рядом с этим файлом.
+**Views over the shoulder and out of the eyes.** Which functions move the game's camera, and how a camera on a boom behaves, was learned from the mod ExCamera (Copyright (c) 2026 NecrosisDev, MIT). The code is the kit's own. Licence: `ExCamera-MIT.txt`.
 
-Русские буквы, которые комплект дорисовывает в шрифт копии игры (0.9.52), сделаны из Linux Biolinum 1.1.8, Copyright (c) 2003–2012 Philipp H. Poll
-(www.linuxlibertine.org), лицензия SIL Open Font License 1.1: в комплекте и установщике модов — только картинки 66 букв, подогнанные под шрифт игры;
-текст лицензии — `RussianLetters-OFL-1.1.txt`, он же ложится в каждую копию игры с такими буквами у игрока.
+**Sounds of water.** Steps in water, splashes and falls are cut from a recording made by the author of the kit. Waves, surf, pond, brook, bubbles and the hum under water are Sound Effects by SummersSound (Summers Creative Media Ltd., the "Water" set, © 2026): they may be used and altered in one's own projects, but the original recordings may not be distributed on their own. The voice of a drowning man comes from "Water Splash and sand footsteps" by Peludo, CC0 1.0 (opengameart.org).
 
-Русские буквы меню игры (0.9.59) сделаны из Gentium Plus Bold 6.101, Copyright (c) 2003–2022 SIL International (http://www.sil.org/), лицензия SIL Open Font License 1.1: в комплекте
-только картинки 38 знаков в виде букв самой игры; лицензия — в том же файле. Перевод игры на русский — свой, комплекта: чужих переводов в нём нет.
+**Close-combat movements.** "Spinning Kick" and "Kip-Up" come from Mixamo (Adobe): allowed in one's own games and mods, not as separate files. "Spinning Backfist" and "Prone Roll" were made by the author of the kit (GEM-X and Kimodo by NVIDIA, which claims no rights to the resulting movements). The other eight are based on "FS - Melee Combat System" (Fantacode Studios, Unity Asset Store) and are to be replaced with freely licensed ones.
 
-Виды из-за плеча и из глаз в игре (0.9.72): какими функциями игра двигает камеру и как ведёт себя камера на «удочке», взято из мода ExCamera (Copyright (c) 2026 NecrosisDev,
-лицензия MIT); код свой, файлов мода в комплекте нет. Текст лицензии — `ExCamera-MIT.txt` рядом с этим файлом.
+## What is missing from the sources
 
-Звуки воды в игре (0.9.76). Шаги по воде, всплески и падение нарезаны из записи самого пользователя комплекта. Волны у берега, прибой, пруд, ручей, пузыри и гул под водой — Sound Effects: SummersSound
-(Summers Creative Media Ltd., набор «Water», © 2026): его разрешено использовать в своих проектах и переделывать под них, а исходные записи отдельно распространять нельзя, поэтому в комплекте их нет: внутри его
-файлов лежат записи обрезанные, выровненные по громкости, приведённые к другой частоте и сжатые. Голос захлебнувшегося — из «Water Splash and sand footsteps», автор Peludo, CC0 1.0
-(opengameart.org/content/water-splash-and-sand-footsteps). Шипение погасшего факела — звук самой игры.
+`src/Eck.Core/Levels/WaterSounds.bin` and ten of the twelve files in `src/Eck.Core/Motions/Ready` are left out: they may not be handed out as separate files. The editor builds without them; water is then silent in the games it makes, and there are two close-combat moves ("Spinning Backfist" and "Prone Roll").
 
-Движения приёмов (0.9.63, 0.9.77) сделаны из файлов, которые дал пользователь комплекта. «Удар с разворота» и «Подъём прыжком» — с Mixamo (Adobe): в своих играх и модах можно, раздавать сами файлы нельзя.
-Восемь — удар в прыжке, подсечка, связка с выпадом, левый по корпусу, встречный левой, левой и апперкот, блок, уклон от ноги — из набора «FS - Melee Combat System» (Fantacode Studios, Unity Asset Store): по условиям
-магазина (Asset Store EULA) купленное можно встраивать в свои программы и игры, а отдельно раздавать нельзя. «Тыльной с разворота» и «Перекат» пользователь сделал сам (GEM-X и Kimodo, NVIDIA: на полученные движения NVIDIA прав не
-заявляет). Исходных файлов в комплекте и в модах нет: внутри лежат позы восемнадцати костей тела игры, пересчитанные с них.
-
-Инструменты, которыми пользовались при разработке (в комплект не входят): innoextract 1.9 (zlib) — список файлов
-установщика русификатора; fontTools 4.69.1 (MIT) — проверка созданных шрифтов.
-
-## Чего нет в исходниках
-
-Звуки воды SummersSound и движения с Mixamo и из набора «FS - Melee Combat System» можно встраивать в свою программу, но нельзя раздавать отдельными файлами. Поэтому в исходниках их нет: `src/Eck.Core/Levels/WaterSounds.bin`
-и десять из двенадцати файлов `src/Eck.Core/Motions/Ready`. Редактор собирается и без них: вода в играх, которые он собирает, тогда беззвучна, а приёмов ближнего боя два («Тыльной с разворота» и «Перекат»). В готовой программе всё это есть.
+Tools used during development and not included: innoextract 1.9 (zlib), fontTools 4.69.1 (MIT).

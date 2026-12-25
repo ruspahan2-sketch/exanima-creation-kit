@@ -1,45 +1,42 @@
 # Exanima Creation Kit
 
-Неофициальный редактор и набор для модов игры **Exanima** (Bare Mettle Entertainment): уровни, существа, предметы, способности, движения, погода, вода, сборка модов и готовой игры с ними.
+*[На русском](README.ru.md)*
 
-**Нужна своя копия Exanima** — Steam, `V 0.9.5.2g`. Файлов игры здесь нет: ни в исходниках, ни в готовой программе, ни в модах. Редактор читает их у вас и ничего в них не меняет: всё делается в отдельных копиях.
+An unofficial editor and modding kit for **Exanima** (Bare Mettle Entertainment): levels, creatures, items, abilities, movements, weather and water, mods, and whole games built with them.
 
-## Скачать
+**You need your own copy of Exanima** — Steam, `V 0.9.5.2g`. There are no files of the game here: not in the sources, not in the program. The editor reads them from your copy and never changes them; everything it makes goes into separate copies.
 
-Во вкладке **Releases**:
+## Download
 
-- **`ExanimaCreationKit-0.9.78.zip`** — редактор. Распакуйте в любую папку и запустите `ExanimaCreationKit.exe`. Устанавливать ничего не надо.
-- **`ExanimaMods-0.9.78.zip`** — готовые моды и установщик к ним. Редактор для них не нужен.
+Open **Releases** and take **`ExanimaCreationKit-0.9.78.zip`**. Unpack it into any folder except the game's and run `ExanimaCreationKit.exe`. Nothing has to be installed.
 
-Программы не подписаны, поэтому Windows может спросить, доверяете ли вы им: «Подробнее» → «Выполнить в любом случае».
+The program is not signed, so Windows may ask whether you trust it: *More info* → *Run anyway*.
 
-## Что умеет
+The editor speaks Russian and English: the button **EN / РУС** at the top right.
 
-- **3D-вид как в игре**, управление как в Blender: двигать, поворачивать, масштаб, несколько вещей сразу, отмена.
-- **Уровни**: любой из 29 уровней игры, своя комната или остров с заброшенным городом; стены и пол — кистью, своя земля, вода, небо и погода.
-- **Существа**: раса, лицо, одежда, оружие, поведение, разговоры, торговцы.
-- **Предметы**: числа, вид, свои модели (GLB, glTF, OBJ, FBX).
-- **Способности и приёмы** из блоков, свои движения из Blender.
-- **F5** — игра сразу в открытой сцене.
-- **Сборка игры**: всё из проекта — в отдельную копию с меню «Моды» и «Сетевая игра».
-- **Игра вместе**: до четырёх игроков в одном уровне.
+## What it does
 
-Подробно — [руководство](docs/USER_GUIDE.md), чего редактор не умеет — [ограничения](docs/EDITOR_LIMITATIONS.md).
+- **A 3D view that looks like the game**, with controls like Blender's: move, turn, scale, several things at once, undo.
+- **Levels**: any of the game's 29 levels, a room of your own, or an island with an abandoned town. Walls and floors are painted with a brush; ground, water, sky and weather are yours to change.
+- **Creatures**: race, face, clothes, weapons, behaviour, talks, traders.
+- **Items**: numbers, looks, your own models (GLB, glTF, OBJ, FBX).
+- **Abilities and moves** made of blocks, and your own movements from Blender.
+- **F5** starts the game right in the scene you have open.
+- **Build a game**: everything in the project becomes a separate copy of the game with its own saves and a main menu that has "Mods" and "Network game".
+- **Play together**: up to four players in one level.
 
-## Сборка из исходников
+A short guide is in [docs/GUIDE.md](docs/GUIDE.md). The full manual, [docs/USER_GUIDE.md](docs/USER_GUIDE.md), and the other documents are in Russian.
 
-Нужны Windows x64, .NET SDK 8 или новее и инструменты C++ из Visual Studio 2022. Потом — `publish.bat`: готовая программа появится в `dist\ECK`.
+## Building from source
 
-Нескольких файлов в исходниках нет: по лицензиям их можно встраивать в программу, но нельзя раздавать отдельно. Без них редактор собирается, но вода беззвучна, а приёмов ближнего боя два. Подробнее — [THIRD_PARTY.md](THIRD_PARTY.md).
+You need 64-bit Windows, the .NET SDK 8 or newer, and the C++ tools of Visual Studio 2022. Run `publish.bat`: the finished program appears in `dist\ECK`.
 
-Устройство — [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), форматы игры — [docs/RESEARCH.md](docs/RESEARCH.md) и [docs/LEVEL_FORMATS.md](docs/LEVEL_FORMATS.md), свои плагины — [docs/PLUGINS.md](docs/PLUGINS.md).
+A few files are missing from the sources because their licences do not allow handing them out as separate files. The editor builds without them, but water is silent and there are two close-combat moves instead of twelve. Details: [THIRD_PARTY.md](THIRD_PARTY.md).
 
-## Права
+How it is made: [architecture](docs/ARCHITECTURE.md), [file formats of the game](docs/RESEARCH.md), [level format](docs/LEVEL_FORMATS.md), [plugins](docs/PLUGINS.md) (in Russian).
 
-Exanima — игра и товарный знак Bare Mettle Entertainment. Этот набор сделан поклонниками, с её авторами не связан и ими не одобрен. Чужие библиотеки, шрифты, звуки и движения и их лицензии — в [THIRD_PARTY.md](THIRD_PARTY.md).
-Лицензия на сам код пока не выбрана: все права у автора.
+## Rights
 
----
+Exanima is a game and a trademark of Bare Mettle Entertainment. This kit is made by fans; it is not affiliated with or endorsed by Bare Mettle. Other people's libraries, fonts, sounds and movements, and their licences, are listed in [THIRD_PARTY.md](THIRD_PARTY.md).
 
-**In English.** An unofficial editor and modding kit for Exanima (Bare Mettle Entertainment). You need your own copy of the game (Steam, `V 0.9.5.2g`): no files of the game are in the sources, in the program or in the mods. The editor
-speaks Russian and English (the button EN / РУС, top right). Downloads are in Releases. Not affiliated with or endorsed by Bare Mettle.
+No licence has been chosen for the code yet: all rights stay with its author.
