@@ -43,9 +43,9 @@ Walls, floors and ground have brushes of their own; all keys are listed under **
 
 - **Build the game** (the button above the view) makes a separate copy of the game with everything from your project: its own main menu, its own saves. Your game in Steam stays as it is. The same window gives you a small `.eckmod` file for friends.
 - **File → Build mod for players…** makes only that file. It holds differences from the game's files, not the files themselves.
-- Players put mods in with the mod installer, `installer\ExanimaModInstaller.exe`: **＋ Add mod…**, then **Install**. The editor is not needed for that.
+- Players put mods in with the mod installer, `installer\ExanimaModInstaller.exe`: **＋ Add mod…**, then **Install**. The editor is not needed for that. If something is in the way, it names the file and says what to do; **Show the log** opens the folder with its log.
 - In such a copy the main menu has **Mods**, where they are switched on and off.
-- Three mods are the kit's own: **Multiplayer**, **Saving and loading** (both go in by themselves; take them off the list if you do not want them) and **Views: over the shoulder, out of the eyes**. They are switched on and off at once, without building anything anew.
+- Three mods are the kit's own: **Multiplayer**, **Saving and loading** (both go in by themselves; take them off the list if you do not want them) and **Over-the-shoulder and first-person views**. They are switched on and off at once, without building anything anew.
 
 ## Play together
 

@@ -206,8 +206,8 @@ public class KitMoveTests(ITestOutputHelper output)
         // his player is told where they are learned, by a line of its own; by F5 it stands among the keys of the kit
         string Told(PlayOptions o, bool russian = true) => Encoding.GetEncoding(1251).GetString(PlayFile.Write(game, o with { Moves = true }, russian));
         var none = new PlayOptions(Bodies: false, Bars: false, Talk: false);
-        Assert.Contains("\nsay moves Приёмы ближнего боя изучают в навыках: клавиша K\nen say moves Moves of close combat", Told(none));
-        Assert.Contains("\nsay moves Moves of close combat", Told(none, russian: false));
+        Assert.Contains("\nsay moves Приёмы ближнего боя изучают в навыках: клавиша K\nen say moves Close-combat moves", Told(none));
+        Assert.Contains("\nsay moves Close-combat moves", Told(none, russian: false));
         Assert.DoesNotContain("say hint", Told(none));
         Assert.Contains("K: навыки, приёмы", Told(new PlayOptions()));
         Assert.DoesNotContain("say moves", Told(new PlayOptions()));

@@ -402,9 +402,9 @@ public static class TradeEdits
     private static readonly (string Name, string Russian, string English)[] Words =
     [
         ("trade", "Двойной щелчок: торговать", "Double click: trade"),
-        ("far", "Подойдите к торговцу ближе", "Come nearer to the trader"),
+        ("far", "Подойдите к торговцу ближе", "Come closer to the trader"),
         ("busy", "Торговцу сейчас не до торговли", "The trader has no time for that now"),
-        ("body", "В чужом теле торговать нельзя", "You cannot trade in another's body"),
+        ("body", "В чужом теле торговать нельзя", "You cannot trade in someone else's body"),
         ("less", "У него только:", "He has only:"),
         ("broke", "Денег у него нет", "He has no money"),
         ("gold", "зол.", "gold"),

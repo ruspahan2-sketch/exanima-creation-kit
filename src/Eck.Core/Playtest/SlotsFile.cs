@@ -92,14 +92,14 @@ public static class SlotsFile
         Say("minutes", "мин", "min");
         Say("seconds", "с", "s");
         Say("overtitle", "Слот занят", "The slot is taken");
-        Say("over", "Записать поверх сохранения %d?", "Write over the save %d?");
-        Say("droptitle", "Удалить сохранение", "Delete the save");
-        Say("drop", "Удалить сохранение %d? Вернуть его будет нельзя.", "Delete the save %d? It cannot be brought back.");
-        Say("dropbefore", "Удалить то, что было перед загрузкой?", "Delete what was before loading?");
+        Say("over", "Записать поверх сохранения %d?", "Overwrite save %d?");
+        Say("droptitle", "Удалить сохранение", "Delete save");
+        Say("drop", "Удалить сохранение %d? Вернуть его будет нельзя.", "Delete save %d? This cannot be undone.");
+        Say("dropbefore", "Удалить то, что было перед загрузкой?", "Delete the game from before loading?");
         Say("saved", "Сохранено в слот %d", "Saved to slot %d");
         Say("dropped", "Слот %d свободен", "Slot %d is free");
-        Say("failed", "Не получилось: сейчас игру не сохранить и не загрузить", "It did not work: the game can be neither saved nor loaded now");
-        Say("together", "Пока вы играете вместе, сохранять и загружать нельзя: мир у всех один.", "While you play together there is no saving and loading: the world is one for all.");
+        Say("failed", "Не получилось: сейчас игру не сохранить и не загрузить", "That did not work: the game cannot be saved or loaded right now");
+        Say("together", "Пока вы играете вместе, сохранять и загружать нельзя: мир у всех один.", "You cannot save or load while playing together: everybody shares one world.");
         Say("ground", "Земля уже другая", "The ground changed");
         foreach (var (file, russian, english) in Levels)
         {

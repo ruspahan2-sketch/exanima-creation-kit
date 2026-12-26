@@ -526,7 +526,7 @@ void ModsDiffer(const char *theirs, int russian, char *out, int size)
             said += !_stricmp(his[i].id, mine[k].id) && !strcmp(his[i].version, mine[k].version) && !strcmp(his[i].sha, mine[k].sha);
     if (n && n == m && said == n)
     {
-        Adds(out, size, russian ? "Моды те же, но стоят в другом порядке. Выключите их и включите по одному, как у хозяина:" : "The mods are the same, but they stand in another order. Switch them off and on one by one as the host has them:");
+        Adds(out, size, russian ? "Моды те же, но стоят в другом порядке. Выключите их и включите по одному, как у хозяина:" : "The mods are the same but in a different order. Turn them off and on one by one, in the host's order:");
         for (i = 0; i < n; i++)
             Adds(out, size, "%s %s", i ? "," : "", his[i].title);
         strncat_s(out, size, ".\n", _TRUNCATE);
@@ -537,7 +537,7 @@ void ModsDiffer(const char *theirs, int russian, char *out, int size)
     else if (n && !m)
         Adds(out, size, russian ? "Хозяин играет с модами, а у вас они выключены.\n" : "The host plays with mods, and yours are off.\n");
     else
-        Adds(out, size, russian ? "У хозяина другие моды.\n" : "The host has other mods.\n");
+        Adds(out, size, russian ? "У хозяина другие моды.\n" : "The host has different mods.\n");
     /* what of his is off here, what there is not at all, what is too much here, what is of another version */
     for (pass = 0; pass < 4; pass++)
     {
@@ -554,8 +554,8 @@ void ModsDiffer(const char *theirs, int russian, char *out, int size)
             if (pass == 3 ? !b || (!strcmp(a->version, b->version) && !strcmp(a->sha, b->sha)) : b != NULL || (pass == 0 && !known) || (pass == 1 && known))
                 continue;
             if (!any++)
-                Adds(out, size, pass == 0 ? (russian ? "Включите: " : "Switch on: ") : pass == 1 ? (russian ? "У вас нет: " : "You do not have: ") : over ? (russian ? "Выключите: " : "Switch off: ") :
-                     (russian ? "Другая версия: " : "Another version: "));
+                Adds(out, size, pass == 0 ? (russian ? "Включите: " : "Turn on: ") : pass == 1 ? (russian ? "У вас нет: " : "You are missing: ") : over ? (russian ? "Выключите: " : "Turn off: ") :
+                     (russian ? "Другая версия: " : "Different version: "));
             else
                 strncat_s(out, size, ", ", _TRUNCATE);
             Adds(out, size, "%s %s", a->title, a->version);

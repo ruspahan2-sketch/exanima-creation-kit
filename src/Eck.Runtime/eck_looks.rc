@@ -2,3 +2,4 @@
 AIR RCDATA "..\\Eck.Core\\Levels\\Air.glsl"
 SKY RCDATA "..\\Eck.Core\\Levels\\Sky.glsl"
 DEEP RCDATA "..\\Eck.Core\\Levels\\Deep.glsl"
+HAIR RCDATA "..\\Eck.Core\\Levels\\Hair.glsl"

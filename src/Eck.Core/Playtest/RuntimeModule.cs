@@ -125,7 +125,7 @@ public static class RuntimeModule
         if (Check(kitFile) is { } bad)
             throw new InvalidDataException($"{kitFile}: {bad}");
         var target = Path.Combine(copyDirectory, FileName);
-        File.Copy(kitFile, target, overwrite: true);
+        IO.SafeFiles.Copy(kitFile, target);
         RuntimeLog.Clear(copyDirectory);
         return target;
     }

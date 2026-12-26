@@ -61,6 +61,12 @@ public sealed class WaterMap
         return Vector4.Lerp(Vector4.Lerp(S(c, r), S(c + 1, r), gx - c), Vector4.Lerp(S(c, r + 1), S(c + 1, r + 1), gx - c), gz - r);
     }
 
+    /// <summary>The sheet of water that lies over a place: how high it is, how high the ground under it (−∞ — deeper than the map tells), whether it is a sea; null — there is none (<c>WaterSheet</c> of eck_water.c).</summary>
+    public (float Sheet, float Bottom, bool Sea)? SheetAt(float x, float z) =>
+        At(x, z) is { } at && Pools.TryGetValue((Column + (int)((x - Corner.X) / RfcGridChunk.CellSize), Row + (int)((z - Corner.Y) / RfcGridChunk.CellSize)), out var pool)
+            ? (GroundWater.SheetOf(pool), at.X > Deepest - 1 ? float.NegativeInfinity : pool.Level - at.X, pool.Sea)
+            : null;
+
     /// <summary>
     /// The map of the pools of a level; null — it has none. <paramref name="heights"/> — the 31 × 31 vertices of a cell of the ground as the game has them, with what its pictures lift
     /// (<see cref="LevelTerrain.Look"/>); null — the cell shows no ground. <paramref name="rims"/> — where things that stand still cut the surface of the water (X, Z), for the foam round them.

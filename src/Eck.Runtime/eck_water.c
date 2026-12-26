@@ -307,7 +307,9 @@ static void Between(const WaterLevel *level, float x, float z, float out[4])
         out[i] = (a[i] * (1 - u) + b[i] * u) * (1 - v) + (c[i] * (1 - u) + d[i] * u) * v;
 }
 
-int WaterAt(float x, float z, float *surface, float *depth)
+static float SheetOf(const WaterCell *cell);
+
+int WaterSheet(float x, float z, float *sheet, float *bottom)
 {
     const WaterLevel *level = g_here;
     const WaterCell *cell = level ? CellAt(level, x, z) : NULL;
@@ -315,9 +317,10 @@ int WaterAt(float x, float z, float *surface, float *depth)
     if (!cell)
         return 0;
     Between(level, x, z, at);
-    *surface = cell->level;
-    *depth = at[0];
-    return 1;
+    *sheet = SheetOf(cell);
+    /* (the map tells of no depth over four metres: WaterMap.Deepest) */
+    *bottom = at[0] > 399 ? -1e9f : cell->level - at[0];
+    return cell->sea ? 2 : 1;
 }
 
 /* ------------------------------------------------------------------ sounds */
@@ -626,6 +629,8 @@ static float Swell(float x, float z, float wild)
 
 /* how high the water stands at a place: the sheet of a sea lies over its calm water, for the waves to run up the shore on it (GroundWater.RunsUp) */
 #define RUNS_UP 17
+static float SheetOf(const WaterCell *cell) { return cell->level + (cell->sea ? RUNS_UP : 0); }
+
 static float High(const WaterCell *cell, float x, float z, const float here[4])
 {
     float u = max(0, min(1, here[0] / 40));
@@ -1606,7 +1611,7 @@ float WaterSea(void)
         high = -1e9f;
         for (i = 0; here && here->open && i < here->columns * here->rows && high < -1e8f; i++)
             if (here->cells[i].samples && here->cells[i].sea)
-                high = here->cells[i].level + RUNS_UP;
+                high = SheetOf(&here->cells[i]);
     }
     return high;
 }

@@ -2,7 +2,7 @@
 #pragma once
 #include "eck_game.h"
 
-/* what the programs know of it: a block of numbers they all share. On (eye's fourth) - 0: the game's own fog */
+/* what the programs know of it: a block of numbers they all share. On (eye's fourth) - 0: the game's own fog; 1: the haze; 2: the eye is in the water, and the haze is the water (`base`: how high its sheet lies) */
 typedef struct
 {
     float eye[3], on;

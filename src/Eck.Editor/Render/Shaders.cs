@@ -105,8 +105,9 @@ public static class Shaders
         #endif
         uniform vec4 uRelief;
         uniform vec4 uEmissive;
-        // hair: how much of a strand is still seen (1 — all, less on a rotten body)
+        // hair: how much of a strand is still seen (1 — all, less on a rotten body); the water over it (Hair.glsl)
         uniform float uThickness;
+        uniform vec4 eckOver;
         // skin, wax, marble (the game's shadesss_f): the share of the colour that light goes through, linear; w — the level of
         // the normal map that light sees
         uniform vec4 uSss;
@@ -643,6 +644,10 @@ public static class Shaders
             }
             // linear out: the target is 8-bit sRGB, values above 1 clip as in the game
             oColor = vec4(clamp(color, 0.0, 1.0), alpha);
+            #if !defined(GROUND) && !defined(WATER)
+            if (hair)
+                oColor = eckDrowned(oColor, vWorld, eckEye.xyz, eckOver);
+            #endif
         }
         """;
 

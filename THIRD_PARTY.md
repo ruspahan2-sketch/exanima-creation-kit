@@ -27,7 +27,7 @@ Exanima Creation Kit and its mod installer are built with the libraries below (N
 - The Russian letters the kit adds to a copy of the game are made from Linux Biolinum 1.1.8, Copyright (c) 2003–2012 Philipp H. Poll, and the letters of its menu from Gentium Plus Bold 6.101, Copyright (c) 2003–2022 SIL International, both SIL Open Font License 1.1. Only pictures of the letters are included. Licence: `RussianLetters-OFL-1.1.txt`.
 - The Russian translation of the game is the kit's own; no other translation was used.
 
-**Views over the shoulder and out of the eyes.** Which functions move the game's camera, and how a camera on a boom behaves, was learned from the mod ExCamera (Copyright (c) 2026 NecrosisDev, MIT). The code is the kit's own. Licence: `ExCamera-MIT.txt`.
+**Over-the-shoulder and first-person views.** Which functions move the game's camera, and how a camera on a boom behaves, was learned from the mod ExCamera (Copyright (c) 2026 NecrosisDev, MIT). The code is the kit's own. Licence: `ExCamera-MIT.txt`.
 
 **Sounds of water.** Steps in water, splashes and falls are cut from a recording made by the author of the kit. Waves, surf, pond, brook, bubbles and the hum under water are Sound Effects by SummersSound (Summers Creative Media Ltd., the "Water" set, © 2026): they may be used and altered in one's own projects, but the original recordings may not be distributed on their own. The voice of a drowning man comes from "Water Splash and sand footsteps" by Peludo, CC0 1.0 (opengameart.org).
 

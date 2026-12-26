@@ -69,7 +69,8 @@ static volatile LONG g_words_on, g_language = ENGLISH;
 #define RU(i) ((char *)g_near + g_const_at[i])
 #define EN(i) ((char *)GAME(g_constants[i].rva))
 
-int WordsEnglish(void) { return g_words_on && g_language == ENGLISH; }
+/* (a copy without the game's words in Russian is the English game: what the kit itself says there is English as well. Till 0.9.80 it was Russian, and players abroad read a line they could not) */
+int WordsEnglish(void) { return !WordsRussian(); }
 int WordsRussian(void) { return g_words_on && g_language == RUSSIAN; }
 
 static DWORD g_crc_table[256];

@@ -1,29 +1,24 @@
-# Плагины Exanima Creation Kit (API 3, комплект 0.9.35)
+# Plugins for Exanima Creation Kit (API 3, since kit 0.9.35)
 
-Плагин добавляет в комплект свои инструменты, не меняя сам комплект (ТЗ §15). Это сборка .NET 8 и файл описания
-`plugin.json` в своей папке внутри папки плагинов.
+A plugin adds tools of its own to the kit without changing the kit. It is a .NET 8 assembly and a description, `plugin.json`, in a folder of its own inside the plugins folder.
 
-## Где лежат плагины
+## Where plugins live
 
-- Редактор: `userdata\plugins\<папка плагина>\` рядом с `ExanimaCreationKit.exe` (или `%APPDATA%\ExanimaCreationKit\plugins`,
-  если редактор не может писать рядом с собой). Меню **«Плагины → Открыть папку плагинов»** открывает её.
-- Консоль: `eck plugins` смотрит туда же (`dist\ECK\cli\eck.exe` → `dist\ECK\userdata\plugins`); другая папка —
-  `--plugins <папка>`.
-- Плагины загружаются **при запуске** редактора. После того как положили, убрали или обновили плагин, перезапустите
-  редактор.
-- Выключить один плагин — переименовать его папку, чтобы имя начиналось с «_». Выключить все — снять галочку
-  «Загружать плагины при запуске» в окне «Плагины…» (со следующего запуска).
-- Плагин — это программа: ставьте только те, которым доверяете.
+- Editor: `userdata\plugins\<plugin folder>\` next to `ExanimaCreationKit.exe` (or `%APPDATA%\ExanimaCreationKit\plugins` if the editor cannot write next to itself). **Plugins → Open the plugins folder** opens it.
+- Command line: `eck plugins` looks in the same place (`cli\eck.exe` → `userdata\plugins`); another folder: `--plugins <folder>`.
+- Plugins are loaded **when the editor starts**. Restart it after you add, remove or update one.
+- To switch one plugin off, rename its folder so that the name begins with "_". To switch all of them off, untick loading plugins at start in the window **Plugins…** (from the next start on).
+- A plugin is a program: install only those you trust.
 
 ## plugin.json
 
 ```json
 {
   "id": "hello",
-  "name": "Пример плагина",
+  "name": "Sample plugin",
   "version": "1.2.0",
-  "author": "Имя автора",
-  "description": "Что делает плагин.",
+  "author": "Your name",
+  "description": "What the plugin does.",
   "api": 3,
   "kit": "0.9.35",
   "kitMax": null,
@@ -32,25 +27,20 @@
 }
 ```
 
-| Поле | Что значит |
+| Field | Meaning |
 |---|---|
-| `id` | строчные латинские буквы, цифры, `.`, `-`, `_` (до 64 знаков); одинаковых в папке быть не может |
-| `version` | версия плагина; сравнивается по частям: `1.10` новее `1.9` |
-| `api` | версия API плагинов, для которой он написан; комплект 0.9.35 даёт API **3** и по-прежнему загружает плагины для API **1** и **2** (API 2 — это API 1 и правка уровня, API 3 — ещё блоки скрипта) |
-| `kit`, `kitMax` | самая старая и (необязательно) самая новая версия комплекта, с которой он работает |
-| `assembly` | имя файла сборки в папке плагина |
-| `requires` | плагины, без которых этот не работает (и их наименьшая версия); они загружаются раньше |
+| `id` | lower-case Latin letters, digits, `.`, `-`, `_` (up to 64 characters); no two alike in the folder |
+| `version` | version of the plugin, compared part by part: `1.10` is newer than `1.9` |
+| `api` | version of the plugin API it was written for. The kit gives API **3** and still loads plugins for API **1** and **2** (API 2 adds level editing, API 3 adds script blocks) |
+| `kit`, `kitMax` | the oldest and (optionally) the newest version of the kit it works with |
+| `assembly` | file name of the assembly in the plugin's folder |
+| `requires` | plugins it cannot work without, with their lowest versions; they are loaded first |
 
-Плагин **не загружается**, и в окне «Плагины…» написано почему, если: plugin.json не читается или в нём ошибка; API
-другой; версия комплекта не подходит; нет файла сборки; нужного плагина нет, он старее или сам не загрузился; плагины
-требуют друг друга по кругу; в сборке нет класса с `IEckPlugin`; `Register` бросил исключение (тогда не добавляется
-ничего из этого плагина).
+A plugin is **not loaded**, and the window **Plugins…** says why, when: plugin.json cannot be read or has a mistake; the API is another one; the kit's version does not fit; the assembly is missing; a required plugin is missing, too old or was not loaded itself; plugins require each other in a circle; the assembly has no class with `IEckPlugin`; `Register` threw an exception (then nothing of that plugin is added).
 
-## Код
+## Code
 
-Сборка ссылается на `Eck.Core.dll` комплекта (и на Avalonia, если плагин делает окна) **без копирования** — их даёт
-комплект. Пример проекта — `sdk\HelloPlugin\HelloPlugin.csproj` (в исходниках — `samples\HelloPlugin`): он собирается
-и в исходниках комплекта, и в готовой сборке (`dotnet build -c Release`), результат — `bin\Release\net8.0\HelloPlugin.dll`.
+The assembly refers to the kit's `Eck.Core.dll` (and to Avalonia if the plugin makes windows) **without copying them**: the kit provides them. A sample project is in `sdk\HelloPlugin\HelloPlugin.csproj` (in the sources: `samples\HelloPlugin`). It builds both inside the kit's sources and in the finished program (`dotnet build -c Release`); the result is `bin\Release\net8.0\HelloPlugin.dll`.
 
 ```csharp
 using Eck.Core.Plugins;
@@ -59,130 +49,97 @@ public sealed class Plugin : IEckPlugin
 {
     public void Register(IPluginRegistry registry)
     {
-        registry.AddTool(new PluginTool("Моя команда", context =>
+        registry.AddTool(new PluginTool("My command", context =>
         {
-            context.ShowText("Моя команда", context.Game == null ? "Игра не открыта" : "Пакетов: " + context.Game.PackageNames.Count);
+            context.ShowText("My command", context.Game == null ? "No game is open" : "Packages: " + context.Game.PackageNames.Count);
         }));
     }
 }
 ```
 
-Что можно добавить (`IPluginRegistry`):
+What can be added (`IPluginRegistry`):
 
-| Метод | Где появляется | Что даёт плагин |
+| Method | Where it appears | What the plugin gives |
 |---|---|---|
-| `AddAssetKind(PluginAssetKind)` | «Ресурсы игры» → просмотр ресурса: раздел «<название> — плагин …» | расширения файлов (`.rcd`) и функцию «байты → текст» |
-| `AddExporter(PluginExporter)` | просмотр ресурса: кнопка «Экспорт: …»; `eck plugins export` | какие ресурсы берёт и функцию «ресурс → байты файла» |
-| `AddImporter(PluginImporter)` | меню «Плагины → Импорт: …»; `eck plugins import` | расширения (`"*"` — любые) и функцию «внешний файл → новый файл» |
-| `AddTool(PluginTool)` | меню «Плагины → …»; `eck plugins run` | команду |
-| `AddEditor(PluginEditor)` | меню «Плагины → … …» — окно редактора | функцию, которая строит содержимое окна (элемент Avalonia) |
-| `AddScriptBlock(ScriptBlockType)` (API 3) | окно «Собрать скрипт из блоков» триггера, под именем плагина; `eck script blocks` | параметры блока, функцию «значения → текст оператора» и (можно) разбор оператора обратно в значения |
+| `AddAssetKind(PluginAssetKind)` | the view of a resource in the game's resources, a section with the plugin's name | file extensions (`.rcd`) and a function "bytes → text" |
+| `AddExporter(PluginExporter)` | the view of a resource, a button "Export: …"; `eck plugins export` | which resources it takes and a function "resource → bytes of a file" |
+| `AddImporter(PluginImporter)` | menu "Plugins → Import: …"; `eck plugins import` | extensions (`"*"` for any) and a function "outside file → new file" |
+| `AddTool(PluginTool)` | menu "Plugins → …"; `eck plugins run` | a command |
+| `AddEditor(PluginEditor)` | menu "Plugins", a window of its own | a function that builds the content of the window (an Avalonia element) |
+| `AddScriptBlock(ScriptBlockType)` (API 3) | the window where a trigger's script is put together from blocks, under the plugin's name; `eck script blocks` | the block's parameters, a function "values → text of the statement" and, if you like, one that reads a statement back into values |
 
-`PluginContext`, который получает код плагина: `Game` — открытая игра (только чтение; может быть `null`),
-`ProjectFolder` — папка открытого проекта (может быть `null`), `PluginFolder` — папка плагина (свои файлы храните здесь),
-`Log(строка)` — запись в журнал, `ShowText(заголовок, текст)` — показать текст пользователю, `Level` (API 2) —
-уровень, который сейчас правится (может быть `null`).
+`PluginContext`, which the plugin's code receives: `Game` is the open game (read only, may be `null`), `ProjectFolder` the folder of the open project (may be `null`), `PluginFolder` the plugin's folder (keep your files here), `Log(line)` writes to the log, `ShowText(title, text)` shows a text to the user, `Level` (API 2) is the level being edited (may be `null`).
 
-## Правка уровня (API 2, с 0.9.29)
+## Editing a level (API 2, since 0.9.29)
 
-`context.Level` — открытый в редакторе уровень (стартовая комната или уровень игры), в консоли — уровень из `--level`.
-Это `PluginLevel`:
+`context.Level` is the level open in the editor (the start room or a level of the game); on the command line it is the level from `--level`. It is a `PluginLevel`:
 
-| Что | Зачем |
+| What | What for |
 |---|---|
-| `Document` | документ правки уровня (`LevelDocument`): `Placements`, `Instances`, `Creatures`, `Lights`, `MatrixOf`, `Move`, `Duplicate`, `Remove`, `AddLight`… — то же, чем правит сам редактор |
-| `Selection` | записи, выбранные в редакторе, когда плагин запустили (последняя — активная); в консоли — `--select` |
-| `Records` | все записи, которые можно двигать и удалять: обстановка, объекты, существа, светильники |
-| `NameOf(запись)` | как её называет список сцены |
-| `Edit("текст", doc => …)` | **менять уровень только здесь**: всё, что сделано внутри, — одна правка редактора («Правка → Отменить «<плагин>: текст»», один Ctrl + Z); 3D-вид, список и свойства следуют сами. Если код внутри бросит исключение, сделанное в нём **возвращается**, уровень остаётся как был. Возвращает `true`, если что-то изменилось |
-| `Select(записи)` | выбрать записи в редакторе после правки |
+| `Document` | the document of the level (`LevelDocument`): `Placements`, `Instances`, `Creatures`, `Lights`, `MatrixOf`, `Move`, `Duplicate`, `Remove`, `AddLight`… — what the editor itself edits with |
+| `Selection` | the records selected in the editor when the plugin was started (the last one is the active one); on the command line, `--select` |
+| `Records` | all records that can be moved and removed: furniture, objects, creatures, lights |
+| `NameOf(record)` | what the list of the scene calls it |
+| `Edit("text", doc => …)` | **change the level only here**: everything done inside is one edit of the editor (one Ctrl + Z); the 3D view, the list and the properties follow by themselves. If the code inside throws, what it has done **is undone** and the level stays as it was. Returns `true` if something has changed |
+| `Select(records)` | select records in the editor after the edit |
 
 ```csharp
-registry.AddTool(new PluginTool("Поднять выбранные на метр", context =>
+registry.AddTool(new PluginTool("Raise the selected by a metre", context =>
 {
     if (context.Level is not { } level || level.Selection.Count == 0)
     {
-        context.ShowText("Поднять", "Откройте уровень и выберите объекты.");
+        context.ShowText("Raise", "Open a level and select objects.");
         return;
     }
-    level.Edit("поднять на метр", doc =>
+    level.Edit("raise by a metre", doc =>
     {
         foreach (var record in level.Selection.Where(doc.Contains))
         {
             var m = LevelDocument.MatrixOf(record);
-            m.Translation += new System.Numerics.Vector3(0, 100, 0); // сантиметры, Y — вверх
+            m.Translation += new System.Numerics.Vector3(0, 100, 0); // centimetres, Y is up
             doc.Move(record, m);
         }
     });
 }));
 ```
 
-Код команды выполняется не в потоке окна, а `Edit` и `Select` комплект сам выполняет в потоке окна (команда ждёт).
-Читайте уровень внутри `Edit` — там он не меняется под рукой. Если уровень закрыли, пока плагин работал, правка не
-делается (исключение с объяснением).
+The code of a command does not run in the window's thread; the kit runs `Edit` and `Select` there itself, and the command waits. Read the level inside `Edit`: there it does not change under your hands. If the level was closed while the plugin worked, the edit is not made (an exception says why).
 
-В консоли: `eck plugins run "<команда>" --level exanima01 [--project <папка проекта>] [--select object:3,placement:5]`.
-Уровень берётся из правки проекта, если она есть, иначе из игры. Изменённый уровень сохраняется в проект (`levels\`,
-как Ctrl + S в редакторе); без `--project` он не сохраняется (код выхода 3). Игра не меняется.
+On the command line: `eck plugins run "<command>" --level exanima01 [--project <project folder>] [--select object:3,placement:5]`. The level is taken from the project's edits if there are any, otherwise from the game. A changed level is saved into the project (`levels\`, like Ctrl + S in the editor); without `--project` it is not saved (exit code 3). The game is never changed.
 
-Пример — команда «Выровнять выбранные по высоте» в `sdk\HelloPlugin`: ставит выбранные объекты на высоту последнего
-выбранного.
+An example is the command in `sdk\HelloPlugin` that puts the selected objects at the height of the last one.
 
-Правила:
+Rules:
 
-- Команды, импорт и экспорт выполняются **не в потоке окна** (окно не замирает): не трогайте из них элементы окна;
-  `ShowText` и `Log` можно звать откуда угодно. Окно плагина (`AddEditor`) строится в потоке окна.
-- Исключение в коде плагина не роняет редактор: оно уходит в журнал и в сообщение пользователю.
-- Файлы игры только читаются (`context.Game.Read(...)`): комплект не меняет игру, и плагины не должны (ТЗ §19.7).
+- Commands, import and export **do not run in the window's thread** (the window does not freeze): do not touch elements of the window from them; `ShowText` and `Log` may be called from anywhere. The window of a plugin (`AddEditor`) is built in the window's thread.
+- An exception in a plugin does not bring the editor down: it goes to the log and into a message.
+- Files of the game are only read (`context.Game.Read(...)`): the kit does not change the game, and plugins must not either.
 
-## Блоки скрипта (API 3, с 0.9.35)
+## Script blocks (API 3, since 0.9.35)
 
-Скрипт триггера в комплекте собирается из блоков («Свойства триггера → Собрать из блоков…»). Плагин добавляет свой
-тип блока — узел этого конструктора — не меняя редактор:
+In the kit a trigger's script is put together from blocks. A plugin adds a kind of block of its own without changing the editor:
 
 ```csharp
-registry.AddScriptBlock(new ScriptBlockType("concern", "Встревожить актёра",
-    [new ScriptParam("amount", "Насколько", ScriptParamKind.Number, "10")],
+registry.AddScriptBlock(new ScriptBlockType("concern", "Alarm the actor",
+    [new ScriptParam("amount", "How much", ScriptParamKind.Number, "10")],
     values => $"Actor.AddConcern({values["amount"]});",
-    "Что делает блок — подсказка в окне",
+    "What the block does: the hint in the window",
     Parse: statement => Regex.Match(statement, @"^Actor\.AddConcern\((-?\d+)\);$") is { Success: true } m
         ? new Dictionary<string, string> { ["amount"] = m.Groups[1].Value }
         : null));
 ```
 
-| Что | Зачем |
+| What | What for |
 |---|---|
-| `Id` | имя типа внутри плагина (комплект добавит к нему id плагина: `hello:concern`) |
-| `Title`, `Help` | название в окне и подсказка: что блок делает и что о нём известно |
-| `Params` | параметры: `ScriptParam(имя, подпись, вид, по умолчанию, варианты, подсказка)`; вид — `Text` (латиница, цифры, пробел, `_ . $ -`), `Number`, `Hex`, `Choice` (в скрипт идёт часть варианта до « — »), `Raw` (любой текст) |
-| `Build` | значения → текст: для действия — оператор с «;», для условия (`IsCondition: true`) — выражение без «?» |
-| `Parse` (можно не давать) | оператор (или условие) → значения; блок узнаётся, только если `Build` из этих значений даёт тот же текст |
-| `Status` | что проверено: `VERIFIED`, `PARTIALLY VERIFIED`, `UNKNOWN` (по умолчанию) |
+| `Id` | name of the kind inside the plugin (the kit puts the plugin's id before it: `hello:concern`) |
+| `Title`, `Help` | the title in the window and the hint: what the block does and what is known about it |
+| `Params` | parameters: `ScriptParam(name, label, kind, default, choices, hint)`; the kind is `Text` (Latin letters, digits, space, `_ . $ -`), `Number`, `Hex`, `Choice` (the part of the choice before " — " goes into the script) or `Raw` (any text) |
+| `Build` | values → text: a statement with ";" for an action, an expression without "?" for a condition (`IsCondition: true`) |
+| `Parse` (may be left out) | statement (or condition) → values; the block is recognised only if `Build` makes the same text of these values |
+| `Status` | what has been checked: `VERIFIED`, `PARTIALLY VERIFIED`, `UNKNOWN` (the default) |
 
-Комплект сам проверяет значения по виду параметров, ловит исключения `Build` и `Parse` (блок с ошибкой — замечание,
-скрипт не вставляется) и проверяет готовый текст: знаки, скобки, имена функций игры. Выполняет скрипт игра; язык
-скриптов — `GAMEPLAY_LOGIC.md` §7.3.
+The kit checks the values by the kind of the parameters, catches exceptions of `Build` and `Parse` (a block with a mistake gives a remark and the script is not inserted) and checks the finished text: characters, brackets, names of the game's functions. The game runs the script.
 
-## Чего в API 3 нет
+## What API 3 does not have
 
-Узлов для графа событий, редакторов способностей и поведения и своих компонентов объектов: блоки скрипта — пока
-единственный конструктор, куда плагин добавляет узлы. Плагин не может менять меню и окна
-комплекта, кроме своих пунктов. Правка уровня — только через документ правки (`Edit`): своих групп списка сцены,
-стен и пола кистью у плагина нет.
-
-## Проверено
-
-- `PluginTests` (3 теста): разбор plugin.json и все причины отказа (API 1, 2 и 3 принимаются, 0 и 4 — нет); пример
-  плагина загружается и всё, что он добавляет, работает; порядок по требованиям, отказ при отсутствующем, старом,
-  незагрузившемся требовании, круге, одинаковых id, выключенной папке, старом API, новом комплекте, битой сборке.
-- `PluginLevelTests` (2 теста, на уровне игры): две передвижки внутри `Edit` — одна правка, Ctrl + Z возвращает обе;
-  плагин, который удалил объект, сдвинул другой и упал, — уровень как был, правок не прибавилось; `--select`
-  (`object:3, object:7;placement:2`, ошибки вида и номера); консольный путь: уровень из игры, без проекта не
-  сохраняется, с проектом — сохраняется и в следующий раз открывается из правки проекта.
-- Самопроверка редактора: пример плагина кладётся в папку плагинов перед запуском; его инструмент, окно, импорт,
-  описание ресурса и экспорт работают из меню и просмотра ресурса; плагин с отсутствующим требованием не загружен, а
-  окно «Плагины…» объясняет почему. API 2: в стартовой комнате вещь поднята на 40 см, «Выровнять выбранные по высоте»
-  ставит её на высоту второй одной правкой «Пример плагина 1.1.0: выровнять по высоте», модель в виде едет следом,
-  Ctrl + Z возвращает. API 3 (0.9.35): блок примера «Встревожить актёра» (`hello:concern`) — в окне блоков под именем
-  плагина, собирает `Actor.AddConcern(10);`, а скрипт с этим оператором открывается снова его блоком (тест и
-  самопроверка).
+Nodes for the graph of events, editors of abilities and behaviour, and components of objects of your own: script blocks are the only place so far where a plugin adds nodes. A plugin cannot change the kit's menus and windows apart from its own entries. A level is edited only through its document (`Edit`): a plugin cannot add groups to the list of the scene or paint walls and floors with the brush.

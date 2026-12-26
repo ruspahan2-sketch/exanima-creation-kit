@@ -194,7 +194,7 @@ public sealed class BodyRules
         "say ate Съедено: %s\nsay drank Выпито: %s\nsay heavy Слишком тяжело: %d кг, а поднять вы можете до %d кг\n" +
         "en say title PHYSIQUE\nen say frail Frail\nen say fat Fat\nen say strong Strong\nen say large Large\nen say muscles muscles\nen say fatness fat\n" +
         "en say weight Weight: %d / %d\nen say lifts Lifts: %d kg\nen say now You are now: %s\nen say stronger Your muscles have grown: %d%%\nen say fatter You have put on weight: fat %d%%\nen say thinner You have lost weight: fat %d%%\n" +
-        "en say ate Eaten: %s\nen say drank Drunk: %s\nen say heavy Too heavy: %d kg, and you can lift up to %d kg\n";
+        "en say ate You ate: %s\nen say drank You drank: %s\nen say heavy Too heavy: %d kg, and you can lift up to %d kg\n";
 
     /// <summary>The files of the kit's own for a copy, with this one among them.</summary>
     public static IReadOnlyDictionary<string, byte[]>? With(IReadOnlyDictionary<string, byte[]>? files, BodyRules? rules, IEnumerable<FoodLine>? foods = null, bool trial = false) =>

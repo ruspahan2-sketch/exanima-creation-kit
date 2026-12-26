@@ -46,6 +46,8 @@ public sealed class InstallerWindow : Window
     private readonly StackPanel _copies = new() { Spacing = 6 };
     private readonly Button _install;
     private readonly Button _play;
+    /// <summary>Seen after an error: the log of this run, for whoever is asked to help.</summary>
+    private readonly Button _log;
 
     public InstallerWindow(IEnumerable<string> files)
     {
@@ -60,6 +62,10 @@ public sealed class InstallerWindow : Window
         _install.FontWeight = FontWeight.Bold;
         _play = Button("Играть", () => Play(_folder.Text ?? ""));
         _play.IsVisible = false;
+        _log = Button("Показать журнал", ShowLog);
+        _log.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left;
+        _log.IsVisible = false;
+        ToolTip.SetTip(_log, "Файл журнала этого запуска: по нему видно, что именно не получилось. Его можно отправить тому, кто поможет");
         _folder.TextChanged += (_, _) =>
         {
             _folderTouched |= _folder.IsFocused;
@@ -103,6 +109,7 @@ public sealed class InstallerWindow : Window
                     }),
                     Row(_install, _play),
                     _status,
+                    _log,
                     Section("Копии игры с модами на этом компьютере", _copies),
                 },
             },
@@ -120,10 +127,10 @@ public sealed class InstallerWindow : Window
     private Grid Head()
     {
         var other = Button(Tongue.English ? "Русский" : "English", () => { });
+        Tongue.Changed += () => other.Content = Tongue.English ? "Русский" : "English";
         other.Click += (_, _) =>
         {
-            Tongue.Speak(!Tongue.English);
-            other.Content = Tongue.English ? "Русский" : "English";
+            Speak(!Tongue.English);
             try
             {
                 File.WriteAllText(LanguageFile, Tongue.English ? "en" : "ru");
@@ -135,6 +142,14 @@ public sealed class InstallerWindow : Window
         };
         other.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right;
         return new Grid { Children = { Text("Установщик модов Exanima", 18, Accent, FontWeight.SemiBold), other } };
+    }
+
+    /// <summary>The window in the other language; the mods have names of their own in each.</summary>
+    public void Speak(bool english)
+    {
+        Tongue.Speak(english);
+        if (!_busy)
+            Refresh();
     }
 
     private static string LanguageFile => Path.Combine(Program.DataDir, "language.txt");
@@ -236,7 +251,7 @@ public sealed class InstallerWindow : Window
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
         {
-            SetStatus($"Файл {Path.GetFileName(path)} не открыт как мод: {ex.Message}", Bad);
+            SetStatus($"Файл {Path.GetFileName(path)} не открыт как мод: {SafeFiles.Explain(ex)}", Bad);
             return false;
         }
     }
@@ -250,7 +265,7 @@ public sealed class InstallerWindow : Window
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            SetStatus("Мод комплекта не записан: " + ex.Message, Bad);
+            SetStatus("Мод комплекта не записан: " + SafeFiles.Explain(ex), Bad);
             return false;
         }
     }
@@ -297,7 +312,7 @@ public sealed class InstallerWindow : Window
             var body = new StackPanel { Spacing = 2 };
             body.Children.Add(Text($"{m.Title}" + (m.Author.Length > 0 ? $" — автор {m.Author}" : ""), 14, null, FontWeight.SemiBold));
             if (m.Description.Length > 0)
-                body.Children.Add(Text(m.Description, 12));
+                body.Children.Add(Text(Tongue.Own(m.Description), 12));
             // (a mod of a level with water has a line «Вода» for each of its pictures: once is enough)
             body.Children.Add(Text(string.Join("\n", mod.Lines.Distinct().Select(l => "• " + l)), 12, Dim));
             if (m.Requires is { Count: > 0 } requires)
@@ -346,13 +361,25 @@ public sealed class InstallerWindow : Window
         }
     }
 
+    /// <summary>There is a copy in a folder, and its game can be played.</summary>
+    private static bool Ready(string dir)
+    {
+        try
+        {
+            return File.Exists(Path.Combine(dir, GameInstall.ExeName)) && ModInstaller.ReadCopy(dir) is { Unfinished: false };
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return false;
+        }
+    }
+
     private void UpdateFolderNote()
     {
         var dir = _folder.Text?.Trim() ?? "";
         bool ready = _game != null && (_plan is { CanInstall: true } || _mods.Count == 0) && dir.Length > 0 && !_busy;
         _install.IsEnabled = ready;
-        _play.IsVisible = dir.Length > 0 && File.Exists(Path.Combine(dir, ModInstaller.MarkerFile)) &&
-                          File.Exists(Path.Combine(dir, GameInstall.ExeName));
+        _play.IsVisible = dir.Length > 0 && Ready(dir);
         if (_game == null || dir.Length == 0)
         {
             _folderNote.Text = "";
@@ -364,6 +391,8 @@ public sealed class InstallerWindow : Window
             var full = Path.GetFullPath(dir);
             if (SafeFiles.IsSameOrInside(full, _game.Install.Directory))
                 note = "Эта папка внутри папки игры — выберите другую.";
+            else if (ModInstaller.ReadCopy(full) is { Unfinished: true })
+                note = "Здесь недоделанная копия: прошлая установка не дошла до конца. «Установить» соберёт её заново; сохранения, если они есть, останутся.";
             else if (ModInstaller.ReadCopy(full) is { } info)
                 note = (info.Mods.Count > 0 ? $"Здесь уже стоит: {string.Join(", ", info.Mods.Select(m => $"«{m.Name}» {m.Version}"))}. " : "") +
                        "«Установить» соберёт копию заново с выбранными модами; сохранения копии останутся.";
@@ -380,7 +409,7 @@ public sealed class InstallerWindow : Window
         }
         catch (Exception ex) when (ex is ArgumentException or IOException or NotSupportedException or UnauthorizedAccessException)
         {
-            note = "Путь не понят: " + ex.Message;
+            note = "Путь не понят: " + SafeFiles.Explain(ex);
         }
         _folderNote.Text = note;
     }
@@ -395,6 +424,7 @@ public sealed class InstallerWindow : Window
         if (dir.Length == 0)
             return;
         _busy = true;
+        _log.IsVisible = false;
         UpdateFolderNote();
         var mods = _mods.ToList();
         var progress = new Progress<string>(s => SetStatus(s, Dim));
@@ -413,13 +443,29 @@ public sealed class InstallerWindow : Window
         {
             Log.Error("mod", "Моды не поставлены", ex);
             await Task.Delay(50);
-            SetStatus("Не получилось: " + ex.Message, Bad);
+            SetStatus("Не получилось: " + SafeFiles.Explain(ex), Bad);
+            _log.IsVisible = Log.FilePath != null;
         }
         finally
         {
             _busy = false;
             UpdateFolderNote();
             RefreshCopies();
+        }
+    }
+
+    /// <summary>The folder of the logs with that of this run chosen in it.</summary>
+    private void ShowLog()
+    {
+        if (Log.FilePath is not { } file || Program.SelfTestDir != null)
+            return;
+        try
+        {
+            using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"/select,\"{file}\"") { UseShellExecute = false });
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            SetStatus($"Журнал лежит здесь: {file}", Dim);
         }
     }
 
@@ -472,14 +518,14 @@ public sealed class InstallerWindow : Window
         foreach (var (dir, info) in found)
         {
             bool there = File.Exists(Path.Combine(dir, GameInstall.ExeName));
-            var what = info.Mods.Count > 0 ? string.Join(", ", info.Mods.Select(m => $"«{m.Name}» {m.Version}")) : there ? "без модов" : "моды удалены, остались сохранения";
+            var what = info.Unfinished ? "копия не доделана: установка не дошла до конца" : info.Mods.Count > 0 ? string.Join(", ", info.Mods.Select(m => $"«{m.Name}» {m.Version}")) : there ? "без модов" : "моды удалены, остались сохранения";
             var body = new StackPanel { Spacing = 2 };
             body.Children.Add(Text(what, 14, null, FontWeight.SemiBold));
             body.Children.Add(Text(dir, 12, Dim));
-            if (_game != null && ModInstaller.Stale(info, _game.Install) is { } stale)
+            if (_game != null && !info.Unfinished && ModInstaller.Stale(info, _game.Install) is { } stale)
                 body.Children.Add(Text(stale, 12, Accent));
             var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
-            if (there)
+            if (there && !info.Unfinished)
                 buttons.Children.Add(Button("Играть", () => Play(dir)));
             buttons.Children.Add(Button("Папка", async () => await Launcher.LaunchDirectoryInfoAsync(new DirectoryInfo(dir))));
             buttons.Children.Add(Button("Удалить…", () => AskRemove(dir, what)));
@@ -534,7 +580,9 @@ public sealed class InstallerWindow : Window
         }
         catch (Exception ex) when (ex is IOException or InvalidOperationException or UnauthorizedAccessException)
         {
-            SetStatus("Копия не удалена: " + ex.Message, Bad);
+            Log.Error("mod", "Копия не удалена", ex);
+            SetStatus("Копия не удалена: " + SafeFiles.Explain(ex), Bad);
+            _log.IsVisible = Log.FilePath != null;
         }
         RefreshCopies();
         UpdateFolderNote();

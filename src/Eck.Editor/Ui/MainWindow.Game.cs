@@ -13,6 +13,7 @@ using Eck.Core.Diagnostics;
 using Eck.Core.Fonts;
 using Eck.Core.Formats.Rfc;
 using Eck.Core.Game;
+using Eck.Core.IO;
 using Eck.Core.Items;
 using Eck.Core.Language;
 using Eck.Core.Levels;
@@ -449,9 +450,10 @@ public sealed partial class MainWindow
                                        or InvalidDataException or System.ComponentModel.Win32Exception)
         {
             Log.Error("playtest", "Тестовая копия не собрана", ex);
-            BuildFinished(run, false, ex.Message);
-            tell("Игра не запущена: " + ex.Message);
-            return ex.Message;
+            var why = SafeFiles.Explain(ex);
+            BuildFinished(run, false, why);
+            tell("Игра не запущена: " + why);
+            return why;
         }
         finally
         {

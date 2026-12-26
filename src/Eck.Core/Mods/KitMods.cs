@@ -30,9 +30,9 @@ public static class KitMods
     {
         Views => new ModManifest
         {
-            Format = ModManifest.FeatureFormat, Feature = Views, Id = ViewsId, Name = "Виды из-за плеча и из глаз", NameEn = "Views: over the shoulder, out of the eyes", Author = "Exanima Creation Kit", Version = "1.0",
+            Format = ModManifest.FeatureFormat, Feature = Views, Id = ViewsId, Name = "Виды из-за плеча и из глаз", NameEn = "Over-the-shoulder and first-person views", Author = "Exanima Creation Kit", Version = "1.0",
             Description = "Клавиша G в игре — по кругу: обычный вид, из-за плеча, из глаз. То же — в меню игры (Esc). Средняя кнопка мыши — курсор. Под открытым небом видно на 300 метров.\r\n" +
-                          "The key G goes round the views: the game's own, over the shoulder, out of the eyes. The same in the menu of the game (Esc). The middle mouse button — the pointer.",
+                          "The key G switches the view: the game's own, over the shoulder, first person. So does the menu of the game (Esc). The middle mouse button brings the pointer. Under the open sky you can see 300 metres.",
             BuiltUtc = new DateTime(2026, 12, 25, 0, 0, 0, DateTimeKind.Utc),
             Game = new ModGameInfo { Version = "V 0.9.5.2g" },
         },
@@ -40,7 +40,7 @@ public static class KitMods
         {
             Format = ModManifest.FeatureFormat, Feature = Network, Id = NetworkId, Name = "Сетевая игра", NameEn = "Multiplayer", Author = "Exanima Creation Kit", Version = "1.0",
             Description = "«Сетевая игра» в главном меню: создать игру или войти к другу по адресу, до четырёх игроков, дома или через интернет. Мод нужен каждому, кто играет вместе; остальные моды у всех — одинаковые.\n" +
-                          "\"Multiplayer\" in the main menu: host a game or join a friend's by its address, up to four players, at home or over the internet. Everybody who plays needs this mod; the other mods have to be the same for all.",
+                          "\"Multiplayer\" in the main menu: host a game or join a friend by address, up to four players, at home or over the internet. Everybody who plays needs this mod; the other mods have to be the same for all.",
             BuiltUtc = new DateTime(2026, 12, 26, 0, 0, 0, DateTimeKind.Utc),
             Game = new ModGameInfo { Version = "V 0.9.5.2g" },
         },
@@ -48,7 +48,7 @@ public static class KitMods
         {
             Format = ModManifest.FeatureFormat, Feature = Saves, Id = SavesId, Name = "Сохранение и загрузка", NameEn = "Saving and loading", Author = "Exanima Creation Kit", Version = "1.0",
             Description = "«Сохранить» и «Загрузить» в меню игры: десять мест с картинкой, уровнем и временем. Перед загрузкой то, что было, откладывается само. Сохранения остаются, и когда мод выключен.\n" +
-                          "\"Save\" and \"Load\" in the menu of the game: ten places with a picture, the level and the time. Before loading, what you had is put aside by itself. The saves stay when the mod is off.",
+                          "\"Save\" and \"Load\" in the menu of the game: ten slots with a picture, the level and the time. The game you were in is set aside before loading. The saves stay when the mod is off.",
             BuiltUtc = new DateTime(2026, 12, 26, 0, 0, 0, DateTimeKind.Utc),
             Game = new ModGameInfo { Version = "V 0.9.5.2g" },
         },

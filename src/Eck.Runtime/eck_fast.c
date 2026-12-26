@@ -34,6 +34,7 @@
 #include "eck_hide.h"
 #include "eck_air.h"
 #include "eck_deep.h"
+#include "eck_open.h"
 
 #define PICTURES 0x49ACB0       /* how many are drawn side by side, less one */
 
@@ -212,7 +213,7 @@ static void Gone(BYTE *mesh)
 
 /* what the shaders of a program are: 1 - it can draw all pictures at once; where its matrices and the number of the picture are, the number it has now */
 #define MOST_PROGRAMS 0x10000
-typedef struct { BYTE known, fast, water; short number; GLint matrices, picture; } Program;     /* (water: its sheets are drawn by it, eck_deep.c) */
+typedef struct { BYTE known, fast, water, hair; short number; GLint matrices, picture; } Program;     /* (water: its sheets are drawn by it, eck_deep.c) */
 static Program *g_programs;
 static Program *g_now;                  /* NULL - none, or one that is not known */
 static GLuint g_program;                /* its number for OpenGL */
@@ -257,15 +258,19 @@ static void Settle(void)
     g_next.matrices_wait = g_next.matrices_other = 0;
 }
 
+static BYTE *g_thing;                    /* whose piece is drawn */
+
 /* what has been gathered is drawn: by one call, or - fewer than two - as the game would */
 static void Together(void)
 {
-    int n = g_piece.pictures, i;
+    int n = g_piece.pictures, i, sides = 0;
     if (!n)
         return;
     g_piece.pictures = 0;
     if (g_now->water)
-        DeepBehind();
+        DeepBehind(), sides = DeepSides();
+    if (g_now->hair)
+        DeepHair(g_thing);
     if (g_places_known != 4 || memcmp(g_places, g_piece.places, n * sizeof g_piece.places[0]))
     {
         GLfloat places[16];
@@ -285,6 +290,8 @@ static void Together(void)
     if (g_now->picture >= 0 && g_now->number)
         pUniform1i(g_now->picture, 0), g_now->number = 0;
     Call(g_piece.mode, g_piece.count, g_piece.type, g_piece.at, n, g_piece.skip);
+    if (sides)
+        DeepSidesBack();
     g_count_together++;
     if (g_checks > 0)
     {
@@ -303,6 +310,7 @@ static void Together(void)
 static void APIENTRY OnDrawElements(GLenum mode, GLsizei count, GLenum type, const void *at)
 {
     GLsizei skip = 0;
+    int sides = 0;
     if (!OURS)
     {
         pDrawElements(mode, count, type, at);
@@ -341,9 +349,13 @@ static void APIENTRY OnDrawElements(GLenum mode, GLsizei count, GLenum type, con
     }
     Settle();
     if (g_now && g_now->water)
-        DeepBehind();
+        DeepBehind(), sides = DeepSides();
+    if (g_now && g_now->hair)
+        DeepHair(g_thing);
     g_count_single++;
     Call(mode, count, type, at, 0, skip);
+    if (sides)
+        DeepSidesBack();
 }
 
 static void APIENTRY OnDrawArrays(GLenum mode, GLint first, GLsizei count)
@@ -590,6 +602,11 @@ static void APIENTRY OnShaderSource(GLuint shader, GLsizei count, const GLchar *
                 free(aired);
                 aired = deep;
             }
+            if (kind == GL_FRAGMENT_SHADER && (deep = HairShader(aired ? aired : text)) != NULL)
+            {
+                free(aired);
+                aired = deep;
+            }
             ours = g_can ? FastShader(aired ? aired : text, kind == GL_VERTEX_SHADER) : NULL;
             if (!ours && aired)
                 ours = aired, aired = NULL;
@@ -655,6 +672,7 @@ static void APIENTRY OnLinkProgram(GLuint program)
     }
     AirLinked(program);
     g_programs[program].water = (BYTE)DeepLinked(program);
+    g_programs[program].hair = (BYTE)HairLinked(program);
     g_programs[program].matrices = pGetUniformLocation(program, "ObjMat");
     g_programs[program].picture = pGetUniformLocation(program, "PassIdx");
     g_programs[program].fast = vertex && g_programs[program].matrices >= 0;
@@ -698,8 +716,18 @@ static void OnePiece(BYTE *shading, BYTE *thing, ULONG_PTR piece)
     while (!g_piece_fn)
         Sleep(0);
     FastEnter();
+    g_thing = thing;
     g_piece_fn(shading, thing, piece);
     FastLeave();
+    g_thing = NULL;
+}
+
+/* the same where there is one picture alone (FUN_100200770) */
+static void OneAlone(BYTE *shading, BYTE *thing, ULONG_PTR piece)
+{
+    g_thing = thing;
+    ((PieceFn)GAME(0x200770))(shading, thing, piece);
+    g_thing = NULL;
 }
 
 static char Grass(BYTE *of, BYTE *renderer)
@@ -953,7 +981,7 @@ static BOOL APIENTRY OnSwapBuffers(HDC dc)
     return done;
 }
 
-static DWORD WINAPI Lead(LPVOID param)
+static DWORD WINAPI Leader(LPVOID param)
 {
     HMODULE gl;
     int i, on;
@@ -989,6 +1017,8 @@ static DWORD WINAPI Lead(LPVOID param)
         g_piece_fn = (PieceFn)Detour(0x1FFBA0, 7, (void *)OnePiece);
         g_grass_fn = (CellsFn)Detour(0x1B42A0, 7, (void *)Grass);
         g_shade_fn = (CellsFn)Detour(0x1B4950, 7, (void *)GrassShade);
+        if (!Lead(0x201666, 0x200770, (void *)OneAlone))
+            Log("fast one picture alone: another call");
         if (!g_piece_fn || !g_grass_fn || !g_shade_fn)
             InterlockedAnd(&g_on, ~2);
     }
@@ -1027,7 +1057,7 @@ void FastStart(BYTE *image, const wchar_t *dir)
     }
     if (!PlacesRight(image, Places, sizeof Places / sizeof Places[0], "fast"))
         return;
-    t = CreateThread(NULL, 0, Lead, NULL, 0, NULL);
+    t = CreateThread(NULL, 0, Leader, NULL, 0, NULL);
     if (t)
         CloseHandle(t);
 }

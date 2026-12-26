@@ -52,6 +52,32 @@ public class OpenAirTests
         Assert.True(At(170, hour: 1).Shine.X < 0.3f * At(170).Shine.X);
     }
 
+    [Fact]
+    public void An_eye_in_the_water_sees_nothing_but_the_water()
+    {
+        var over = At(-250, sea: -6);
+        // over the sheet, on dry ground and in a cellar under the bottom nothing changes; the game's own camera has none of it
+        Assert.Equal(over, over.InWater(null));
+        Assert.Equal(At(20, sea: -6), At(20, sea: -6).InWater((-6, -400, true)));
+        Assert.Equal(over, over.InWater((-6, -200, true)));
+        Assert.Equal(0, At(-250, on: false, sea: -6).InWater((-6, -400, true)).Eye.W);
+        var sea = over.InWater((-6, -400, true));
+        Assert.Equal((OpenAir.Wet, OpenAir.NoSea, -6f), (sea.Eye.W, sea.Sun.W, sea.Shine.W));
+        // a man at arm's length is clear, at ten metres half gone, at forty there is nothing
+        Assert.InRange(sea.Left(new Vector3(0, -250, 150)), 0.9f, 1f);
+        Assert.InRange(sea.Left(new Vector3(0, -250, 1000)), 0.4f, 0.6f);
+        Assert.InRange(sea.Left(new Vector3(0, -250, 4000)), 0f, 0.06f);
+        // the same upwards: it does not thin out, no sky is seen through it (eckSkyLeft)
+        Assert.Equal(sea.Left(new Vector3(0, -250, 1000)), sea.Left(new Vector3(0, 750, 0)), 0.001f);
+        Assert.True(MathF.Exp(-1 / sea.Towards.W * sea.Away.W) < 1e-6f);
+        // lighter upwards; a sea is blue-green, a pool is not
+        Assert.True(sea.Towards.Y > 3 * sea.Away.Y && sea.Away.Z > sea.Away.Y && sea.Away.Y > 3 * sea.Away.X);
+        var pool = over.InWater((-6, -400, false));
+        Assert.True(pool.Away.Y > pool.Away.Z && pool.Away.X > sea.Away.X);
+        // by night it is dark in there
+        Assert.True(At(-250, sea: -6, hour: 1).InWater((-6, -400, true)).Away.Y <= sea.Away.Y);
+    }
+
     [SkippableFact]
     public void The_editor_and_the_module_have_the_same_words_and_the_same_numbers()
     {
@@ -60,7 +86,7 @@ public class OpenAirTests
         {
             var dll = new byte[from.Length];
             from.ReadExactly(dll);
-            foreach (var name in new[] { "Air.glsl", "Sky.glsl", "Deep.glsl" })
+            foreach (var name in new[] { "Air.glsl", "Sky.glsl", "Deep.glsl", "Hair.glsl" })
             {
                 using var text = typeof(OpenAir).Assembly.GetManifestResourceStream(name)!;
                 var bytes = new byte[text.Length];
@@ -74,8 +100,12 @@ public class OpenAirTests
         Skip.If(root == null, "исходников модуля рядом нет");
         string Read(string name) => File.ReadAllText(Path.Combine(root!.FullName, "src", "Eck.Runtime", name));
         string air = Read("eck_air.c"), deep = Read("eck_deep.c");
-        float Of(string name) => float.Parse(Regex.Match(air, $@"#define {name} ([0-9.]+)f?").Groups[1].Value, CultureInfo.InvariantCulture);
+        float Of(string name) => float.Parse(Regex.Match(air, $@"#define {name} ([0-9.]+(?:e-?[0-9]+)?)f?").Groups[1].Value, CultureInfo.InvariantCulture);
         Assert.Equal((OpenAir.Thick, OpenAir.Clear, OpenAir.LeftAtItsEnd, OpenAir.AsLight, OpenAir.Rim), (Of("THICK"), Of("CLEAR"), Of("LEFT_AT_ITS_END"), Of("AS_LIGHT"), Of("RIM")));
+        Assert.Equal((OpenAir.Wet, OpenAir.WaterSight, OpenAir.WaterClear, OpenAir.WaterThin, OpenAir.Down, OpenAir.Upwards),
+            (Of("IN_WATER"), Of("WATER_SIGHT"), Of("WATER_CLEAR"), Of("WATER_THIN"), Of("DOWN"), Of("UPWARDS")));
+        foreach (var colour in new[] { "Sea[3] = {0.030f, 0.135f, 0.175f}", "Pool[3] = {0.070f, 0.105f, 0.075f}", "White[3] = {0.10f, 0.16f, 0.15f}" })
+            Assert.Contains(colour, air);
         var block = Regex.Match(air, "uniform EckAir \\{ vec4 ([^;]+);").Groups[1].Value;
         Assert.StartsWith(OpenAir.Names, block);
         // what the texts ask for somebody gives

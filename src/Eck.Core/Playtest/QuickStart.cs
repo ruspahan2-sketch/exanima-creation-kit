@@ -219,9 +219,7 @@ public static class QuickStart
         foreach (var p in patches)
             p.Patched.CopyTo(exe, p.Offset);
         // a new file, not a write through the old name (which could be a link)
-        var tmp = exePath + ".eck-tmp";
-        File.WriteAllBytes(tmp, exe);
-        File.Move(tmp, exePath, overwrite: true);
+        IO.SafeFiles.WriteAllBytes(exePath, exe);
         Log.Info("playtest", $"Быстрый старт{(save is { } n ? $" с сохранения {n}" : "")}: Exanima.exe тестовой копии изменён ({string.Join(", ", patches.Select(p => p.Id))})");
         return null;
     }

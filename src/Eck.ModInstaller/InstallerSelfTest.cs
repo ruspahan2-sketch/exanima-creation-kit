@@ -7,8 +7,10 @@ using Avalonia.LogicalTree;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Eck.Core.Diagnostics;
 using Eck.Core.Formats.Rpk;
+using Eck.Core.Language;
 using Eck.Core.Levels;
 using Eck.Core.Mods;
 using Eck.Core.Projects;
@@ -146,6 +148,18 @@ public sealed class InstallerSelfTest(InstallerWindow window, string dir)
 
         Shot("window.png", window);
 
+        // the same window in English: what is left in Russian is only what the author of the mod has written, and that whole
+        window.Speak(english: true);
+        await Wait(0.3);
+        var texts = window.GetVisualDescendants().OfType<TextBlock>().Select(b => b.Text ?? "").Where(s => s.Length > 0).ToList();
+        var left = texts.Where(s => Tongue.HasRussian(s) && s != "Русский" && !s.Contains(mod.Manifest.Name) && s != mod.Manifest.Description).Distinct().ToList();
+        bool whole = texts.Any(s => s.Contains("“" + mod.Manifest.Name + "”")) && texts.Contains(mod.Manifest.Description) && texts.Any(s => s.Contains("“Multiplayer”")) &&
+                     texts.Count(s => s.Contains("host a game or join a friend")) == 1 && !texts.Any(s => s.Contains("host a game or join a friend") && s.Contains('\n'));
+        Check("English: окно по-английски, имя и слова автора мода остались его словами", texts.Count > 20 && left.Count == 0 && whole, $"надписей {texts.Count}, русских осталось {left.Count}: {string.Join(" | ", left.Take(6))}");
+        Shot("window_english.png", window);
+        window.Speak(english: false);
+        await Wait(0.2);
+
         // the small window of a copy that is being built anew out of its game
         var building = new ApplyWindow(null) { ShowActivated = false, ShowInTaskbar = false, WindowStartupLocation = WindowStartupLocation.Manual, Position = new PixelPoint(Eck.Editor.App.OffScreen.Far, Eck.Editor.App.OffScreen.Far) };
         Eck.Editor.App.OffScreen.Keep(building);
@@ -173,6 +187,32 @@ public sealed class InstallerSelfTest(InstallerWindow window, string dir)
         shelf = ModShelf.Read(copy);
         Check("«Установить» без модов → игра как есть, прежние моды остались на полке выключенными", may && own != null && own == games && shelf is { Print: 0, Mods.Count: 3 } && shelf.Mods.All(m => m is { On: false, In: false }),
             $"{window.Status.Text} {string.Join(" | ", shelf?.Mods.Select(m => $"{m.Title} {(m.On ? "включён" : "выключен")}") ?? [])}");
+
+        // a game marked «read-only», a file somebody holds: told in words, the log at hand, and what has stopped halfway is not offered to play (0.9.81)
+        var held = Directory.EnumerateFiles(copy, "*.dll").Order(StringComparer.OrdinalIgnoreCase).Last();
+        string? told;
+        (bool Shown, bool Play, string? Row) broken;
+        using (File.Open(held, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            install.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Until(() => window.Busy, 2);
+            await Until(() => !window.Busy, 60);
+            told = window.Status.Text;
+            var row = window.CopyList.Children.OfType<Border>().First(b => string.Equals(b.Tag as string, copy, StringComparison.OrdinalIgnoreCase));
+            var labels = row.GetLogicalDescendants().OfType<TextBlock>().Select(b => b.Text ?? "").ToList();
+            broken = (window.GetLogicalDescendants().OfType<Button>().Any(b => b.Content as string == "Показать журнал" && b.IsVisible),
+                      window.GetLogicalDescendants().OfType<Button>().Any(b => b.Content as string == "Играть" && b.IsVisible), labels.FirstOrDefault(s => s.Contains("не доделана")));
+            Shot("window_stopped.png", window);
+        }
+        Check("файл копии занят → сказано какой и что делать, журнал под рукой; недоделанная копия так и названа, «Играть» у неё нет",
+            told != null && told.Contains(Path.GetFileName(held)) && !told.Contains("denied") && broken is { Shown: true, Play: false, Row: not null } && ModInstaller.ReadCopy(copy) is { Unfinished: true },
+            $"{told}; {broken}");
+        foreach (var f in Directory.EnumerateFiles(copy).Where(f => Eck.Core.IO.SafeFiles.GetLinkCount(f) == 1))
+            File.SetAttributes(f, FileAttributes.ReadOnly);
+        install.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Until(() => window.Busy, 2);
+        await Until(() => !window.Busy, 300);
+        Check("ещё раз «Установить» — копия снова цела, хотя её файлы помечены «Только чтение»", ModInstaller.ReadCopy(copy) is { Unfinished: false } && Of(copy) == games && window.Status.Text?.StartsWith("Готово") == true, window.Status.Text ?? "");
 
         window.RemoveCopy(copy, keepSaves: false);
         await Wait(0.2);

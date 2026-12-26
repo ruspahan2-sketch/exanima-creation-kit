@@ -33,7 +33,8 @@ public static class Tongue
 
     /// <summary>What to show for a text of the kit's: the text itself, or its English.</summary>
     [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull(nameof(text))]
-    public static string? T(string? text) => !_english || text == null || !HasRussian(text) ? text : Ours.Value.Translate(text);
+    public static string? T(string? text) =>
+        text is [OwnMark, ..] ? Whole(text[1..]) : !_english || text == null || !HasRussian(text) ? text : Ours.Value.Translate(text);
 
     public static bool HasRussian(string s)
     {
@@ -52,6 +53,27 @@ public static class Tongue
 
     /// <summary>The table of the kit.</summary>
     public static TongueBook Kit => Ours.Value;
+
+    /// <summary>
+    /// Words of somebody who is not the kit — what the author of a mod says of it: whole in English, when the table has them (the kit's own mods), else as they were written; never half of each. The mark goes no farther than
+    /// <see cref="T"/>.
+    /// </summary>
+    public static string Own(string text) => HasRussian(text) ? OwnMark + text : text;
+
+    public const char OwnMark = '\u2063';
+
+    /// <summary>
+    /// An author's words as the screen shows them now. Written in both languages, line under line, they are read in the one that is spoken; else the English of the text when there is one for all of it, else the text.
+    /// </summary>
+    public static string Whole(string text)
+    {
+        var lines = text.Split('\n');
+        // (a line of words, not an address or a name)
+        static bool English_(string s) => !HasRussian(s) && s.Split(' ').Count(w => w.Any(char.IsAsciiLetter)) >= 5;
+        if (lines.Any(HasRussian) && lines.Any(English_))
+            text = string.Join('\n', lines.Where(l => !(English ? HasRussian(l) : English_(l)))).Trim('\r', '\n');
+        return T(text) is var made && HasRussian(made) ? text : made;
+    }
 }
 
 /// <summary>A table of texts and templates: Russian, a tab, English.</summary>
@@ -137,7 +159,7 @@ public sealed class TongueBook
             if (core.Length == 0 || !Tongue.HasRussian(core))
                 continue;
             int at = lines[i].IndexOf(core, StringComparison.Ordinal);
-            lines[i] = lines[i][..at] + Piece(core, 0) + lines[i][(at + core.Length)..];
+            lines[i] = lines[i][..at] + Line(core) + lines[i][(at + core.Length)..];
         }
         var made = string.Join('\n', lines);
         // «Взрыв (Blast)» — the kit's word and the game's beside it — is one word in English
@@ -149,6 +171,30 @@ public sealed class TongueBook
             _pieces.Clear();
         }
         return _known[text] = made;
+    }
+
+    private static readonly Regex Quoted = new("«([^«»]+)»");
+
+    /// <summary>
+    /// One line. A name in quotes that the table does not have — a mod somebody has made, a hero — stays as it was written: «Сохранение и загрузка» became “Save and загрузка”, which is neither language.
+    /// </summary>
+    private string Line(string core)
+    {
+        var made = Piece(core, 0);
+        if (Left(made) == 0 || !core.Contains('«'))
+            return made;
+        var own = new List<string>();
+        var without = Quoted.Replace(core, m =>
+        {
+            var name = m.Groups[1].Value;
+            if (!Tongue.HasRussian(name) || Left(Piece(name, 0)) == 0)
+                return m.Value;
+            own.Add(name);
+            return $"«\u0003{own.Count - 1}\u0004»";
+        });
+        if (own.Count == 0 || Piece(without, 0) is var other && Left(other) > Left(made))
+            return made;
+        return Regex.Replace(other, "\u0003(\\d+)\u0004", m => own[int.Parse(m.Groups[1].Value)]);
     }
 
     /// <summary>The text whole, as it is or with the first letter of the other size; null — the table has no such text.</summary>

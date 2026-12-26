@@ -390,7 +390,7 @@ public sealed class GameBuildWindow : Window
         }
         catch (Exception ex) when (ex is IOException or InvalidOperationException or UnauthorizedAccessException)
         {
-            Say(ex.Message, Ui.Bad);
+            Say(Eck.Core.IO.SafeFiles.Explain(ex), Ui.Bad);
         }
         Refresh();
         ShowBuilt();

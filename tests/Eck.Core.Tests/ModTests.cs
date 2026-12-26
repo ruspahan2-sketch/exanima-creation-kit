@@ -148,6 +148,72 @@ public sealed class ModTests(ITestOutputHelper output)
     }
 
     [SkippableFact]
+    public void A_game_marked_read_only_gets_its_mods_again_and_again_and_keeps_its_marks()
+    {
+        Skip.IfNot(OperatingSystem.IsWindows());
+        using var t = new TempDir();
+        var gameDir = FakeGame(t);
+        var files = Directory.GetFiles(gameDir);
+        foreach (var f in files)
+            File.SetAttributes(f, FileAttributes.ReadOnly);
+        try
+        {
+            using var game = GameData.Open(GameInstall.TryOpen(gameDir, out _)!);
+            var mod = ModPackage.Open(BuildMod(game, t, "A", Edited()));
+            var copy = t.Sub("Copy");
+            for (int again = 0; again < 2; again++)
+            {
+                ModInstaller.Install(game, [mod], copy);
+                Assert.Equal(Edited(), Entry(Path.Combine(copy, "Resource.rpk"), "level.rfc"));
+                Assert.False(File.GetAttributes(Path.Combine(copy, GameInstall.ExeName)).HasFlag(FileAttributes.ReadOnly));
+                Assert.Equal(2, SafeFiles.GetLinkCount(Path.Combine(copy, "Textures.rpk")));
+            }
+            // the whole folder of the copy marked as well
+            foreach (var f in Directory.GetFiles(copy, "*", SearchOption.AllDirectories))
+                File.SetAttributes(f, FileAttributes.ReadOnly);
+            ModInstaller.Install(game, [mod], copy);
+            Assert.False(ModInstaller.ReadCopy(copy)!.Unfinished);
+            Assert.Contains("целиком", ModInstaller.Remove(copy, keepSaves: false));
+            Assert.False(Directory.Exists(copy));
+            Assert.All(files, f => Assert.True(File.GetAttributes(f).HasFlag(FileAttributes.ReadOnly), f));
+        }
+        finally
+        {
+            foreach (var f in files)
+                File.SetAttributes(f, FileAttributes.Normal);
+        }
+    }
+
+    [SkippableFact]
+    public void A_copy_whose_installation_has_stopped_halfway_is_told_from_a_ready_one()
+    {
+        Skip.IfNot(OperatingSystem.IsWindows());
+        using var t = new TempDir();
+        using var game = GameData.Open(GameInstall.TryOpen(FakeGame(t), out _)!);
+        var mod = ModPackage.Open(BuildMod(game, t, "A", Edited()));
+        var copy = t.Sub("Copy");
+        ModInstaller.Install(game, [mod], copy);
+        Assert.False(ModInstaller.ReadCopy(copy)!.Unfinished);
+        // (a file held from the beginning, the first that would go: nothing is lost yet, the copy is what it was)
+        using (File.Open(Directory.GetFiles(copy).Where(f => Path.GetFileName(f) != ModInstaller.MarkerFile).Order(StringComparer.OrdinalIgnoreCase).First(), FileMode.Open, FileAccess.Read, FileShare.Read))
+            Assert.Contains("держит другая программа", Assert.Throws<IOException>(() => ModInstaller.Install(game, [mod], copy)).Message);
+        Assert.False(ModInstaller.ReadCopy(copy)!.Unfinished);
+        // (the list of the mods: it is written last)
+        using (File.Open(Path.Combine(copy, ModShelf.Folder, ModShelf.FileName), FileMode.Open, FileAccess.Read, FileShare.Read))
+            Assert.ThrowsAny<Exception>(() => ModInstaller.Install(game, [mod], copy));
+        Assert.True(ModInstaller.ReadCopy(copy)!.Unfinished);
+        Assert.Contains("не доделана", Assert.Throws<InvalidOperationException>(() => ModInstaller.Launch(copy)).Message);
+        ModInstaller.Install(game, [mod], copy);
+        Assert.False(ModInstaller.ReadCopy(copy)!.Unfinished);
+        // the kits that wrote no such word: a copy of theirs without the list of its mods has stopped halfway too
+        var marker = Path.Combine(copy, ModInstaller.MarkerFile);
+        File.WriteAllText(marker, File.ReadAllText(marker).Replace($"\"{KitInfo.Version}\"", "\"0.9.80\""));
+        Assert.Equal((KitVersion: "0.9.80", Unfinished: false), (ModInstaller.ReadCopy(copy)!.KitVersion, ModInstaller.ReadCopy(copy)!.Unfinished));
+        File.Delete(Path.Combine(copy, ModShelf.Folder, ModShelf.FileName));
+        Assert.True(ModInstaller.ReadCopy(copy)!.Unfinished);
+    }
+
+    [SkippableFact]
     public void Mod_for_another_game_version_two_mods_on_one_file_and_a_damaged_file_are_refused()
     {
         Skip.IfNot(OperatingSystem.IsWindows());

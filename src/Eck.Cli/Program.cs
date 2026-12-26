@@ -413,7 +413,7 @@ public static class Program
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException
                                        or InvalidDataException or FormatException or ArgumentException or Eck.Core.IO.EckFormatException)
         {
-            return Fail(ex.Message);
+            return Fail(Eck.Core.IO.SafeFiles.Explain(ex));
         }
         catch (System.ComponentModel.Win32Exception ex)
         {
@@ -2611,8 +2611,10 @@ public static class Program
                 var others = o.Positional.Skip(3).Select(ModPackage.Open).ToList();
                 var m = mod.Manifest;
                 Console.WriteLine($"Мод {m.Title}" + (m.Author.Length > 0 ? $", автор {m.Author}" : "") + $"; комплект {m.KitVersion}, игра {m.Game.Version}");
+                // (its author's words: in English whole or not at all)
                 if (m.Description.Length > 0)
-                    Console.WriteLine(m.Description);
+                    foreach (var line in Eck.Core.Language.Tongue.Whole(m.Description).Split('\n'))
+                        Console.WriteLine(Eck.Core.Language.Tongue.English ? Eck.Core.Language.Tongue.Own(line) : line);
                 foreach (var line in mod.Lines)
                     Console.WriteLine("  • " + line);
                 if (m.Requires is { Count: > 0 })

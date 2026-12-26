@@ -13,13 +13,15 @@ public sealed partial class Renderer
 {
     private const string AirNumbers = "uniform vec4 " + OpenAir.Names + ";\n";
     // (not fields: in what order those of the files of one class are filled nobody says)
-    private static string LitFragment => Shaders.LitFragment.Replace("//<air>", AirNumbers + OpenAir.HazeText);
+    private static string LitFragment => Shaders.LitFragment.Replace("//<air>", AirNumbers + OpenAir.HazeText + OpenAir.HairText);
     private static string SkyFragment => Shaders.SkyFragment.Replace("//<air>", AirNumbers + OpenAir.HazeText + OpenAir.SkyText);
     /// <summary>Texture units of the water: the picture of what is solid, and its depth (4…11 are the shadows of the lamps, 13…15 the sky's).</summary>
     private const int BackUnit = 1, DeepUnit = 4 + Shaders.MaxShadows;
 
     /// <summary>The air of the picture that is drawn now.</summary>
     private OpenAir _air;
+    /// <summary>The water over the hair of a pass, by its pieces.</summary>
+    private readonly Dictionary<int, Vector4> _over = [];
     private uint _behindFbo, _behindTex, _behindDepth;
     private bool _behindBad;
 
@@ -28,7 +30,7 @@ public sealed partial class Renderer
     {
         bool open = world.OpenView && !camera.Orthographic;
         _air = world.Sky is { } sky && world.Weather is { } weather
-            ? OpenAir.Of(sky, weather, camera.Eye, open, SeaOf(world), FarOf(world, sky), _clock.Elapsed.TotalSeconds, world.LayerVisible(Scene.LevelView.Terrain) ? world.Land : default)
+            ? OpenAir.Of(sky, weather, camera.Eye, open, SeaOf(world), FarOf(world, sky), _clock.Elapsed.TotalSeconds, world.LayerVisible(Scene.LevelView.Terrain) ? world.Land : default).InWater(world.Water?.SheetAt(camera.Eye.X, camera.Eye.Z))
             : new OpenAir { Eye = new Vector4(camera.Eye, 0), Sun = new Vector4(0, 1, 0, OpenAir.NoSea) };
     }
 
@@ -64,6 +66,16 @@ public sealed partial class Renderer
         to.Set("eckLight", _air.Light);
         to.Set("eckAbove", _air.Above);
         to.Set("eckMore", _air.More);
+    }
+
+    /// <summary>What the hair of a group has to know of the water over it, once its sheets are painted (<c>DeepHair</c> of eck_deep.c).</summary>
+    private static Vector4 WaterOver(Gathering.Group heads, RenderWorld world)
+    {
+        foreach (var level in heads.Things)
+            foreach (var head in level)
+                if (world.Water?.SheetAt(head.Ball.X, head.Ball.Z) is { } water && head.Ball.Y < water.Sheet + 60)
+                    return new Vector4(water.Sheet, 1, water.Sea ? 1 : 0, 0);
+        return default;
     }
 
     private void DrawSky(RenderWorld world, Camera camera, Matrix4x4 viewProj)

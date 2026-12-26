@@ -108,8 +108,8 @@ public static class TogetherFile
     {
         t.Append("say came % теперь с вами\nsay gone % вышел из игры\nsay lost Связь с хозяином потеряна: дальше вы одни\nsay content У хозяина другой уровень или мод\n")
             .Append("say version У хозяина другая версия комплекта\nsay fell Вы без чувств. Друг рядом поможет встать крепче\nsay away % идёт на другой уровень — вы вместе с ним\n")
-            .Append("en say came % is with you now\nen say gone % has left the game\nen say lost The host is gone: you go on alone\nen say content The host has another level or mod\n")
-            .Append("en say version The host has another version of the kit\nen say fell You are out cold. A friend beside you helps you to rise\nen say away % goes to another level, and so do you\n");
+            .Append("en say came % has joined you\nen say gone % has left the game\nen say lost The host is gone: you play on alone\nen say content The host has a different level or mod\n")
+            .Append("en say version The host has a different version of the kit\nen say fell You are out cold. A friend next to you can help you up\nen say away % is going to another level, and so are you\n");
         return GameText.Encode(t.ToString()) ?? throw new InvalidOperationException("eck_net.txt: знаков нет в шрифте игры");
     }
 

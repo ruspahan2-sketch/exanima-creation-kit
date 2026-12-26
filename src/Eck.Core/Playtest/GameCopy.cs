@@ -59,6 +59,8 @@ public static class GameCopy
         SafeFiles.Protect(gameDir);
         if (SafeFiles.IsSameOrInside(target, gameDir) || SafeFiles.IsSameOrInside(gameDir, target))
             throw new InvalidOperationException("Копия игры должна лежать вне папки игры");
+        if (Running(target) != null)
+            throw new IOException("Игра из этой копии сейчас запущена. Закройте её и повторите.");
         bool links = SafeFiles.SameVolume(target, gameDir);
         if (!links && !options.AllowOtherDrive)
             throw new IOException($"Копия должна быть на том же диске, что и игра ({Path.GetPathRoot(gameDir)}): " +
@@ -67,7 +69,7 @@ public static class GameCopy
         var rebuiltNames = new HashSet<string>(overrideList.Select(o => o.PackageFileName), StringComparer.OrdinalIgnoreCase);
         var originals = Snapshot(gameDir);
         CheckSpace(target, gameDir, links, rebuiltNames, options.CopyMods);
-        PrepareFolder(target, options.MarkerFile);
+        PrepareFolder(target, options);
         Directory.CreateDirectory(target);
         SafeFiles.WriteAllText(Path.Combine(target, options.MarkerFile), options.MarkerText);
         var linked = new List<string>();
@@ -85,11 +87,8 @@ public static class GameCopy
             bool package = name.EndsWith(".rpk", StringComparison.OrdinalIgnoreCase);
             if (package && rebuiltNames.Contains(name))
                 continue; // written below as the copy's own file
-            if (package && links)
-            {
-                SafeFiles.CreateHardLink(dst, src);
+            if (package && links && Linked(dst, src))
                 linked.Add(name);
-            }
             else
             {
                 if (package)
@@ -124,6 +123,52 @@ public static class GameCopy
     }
 
     /// <summary>
+    /// Another name for a package of the game. A disk may know no such links (exFAT), or the game may lie where this user changes nothing: then the package is copied, if there is room for it.
+    /// </summary>
+    private static bool Linked(string link, string package)
+    {
+        try
+        {
+            SafeFiles.CreateHardLink(link, package);
+            return true;
+        }
+        catch (IOException ex)
+        {
+            long need = new FileInfo(package).Length, free = long.MaxValue;
+            try
+            {
+                free = new DriveInfo(Path.GetPathRoot(link)!).AvailableFreeSpace;
+            }
+            catch (ArgumentException)
+            {
+                // a network path: the write itself will tell
+            }
+            if (free < need + (64L << 20))
+                throw new IOException($"{ex.Message.TrimEnd('.', ' ')}. Скопировать {Path.GetFileName(package)} тоже нельзя: нужно {Gb(need)}, свободно {Gb(free)}.", ex);
+            Log.Warn("copy", $"{ex.Message}: {Path.GetFileName(package)} копируется");
+            return false;
+        }
+    }
+
+    /// <summary>The number of a process of the game that runs from a folder; null — there is none.</summary>
+    public static int? Running(string directory)
+    {
+        int? found = null;
+        foreach (var p in System.Diagnostics.Process.GetProcessesByName(Path.GetFileNameWithoutExtension(GameInstall.ExeName)))
+            using (p)
+                try
+                {
+                    if (p.MainModule?.FileName is { } file && SafeFiles.IsSameOrInside(Path.GetDirectoryName(file)!, directory))
+                        found ??= p.Id;
+                }
+                catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+                {
+                    // it has gone, or belongs to somebody else
+                }
+        return found;
+    }
+
+    /// <summary>
     /// Adds the kit's own packages to the libraries the copy's Exanima.rfp lists (0.9.48): the game opens every library of
     /// objects and of textures named there (FUN_10009dac0) and searches them in turn. The game's own file is not touched —
     /// the copy has its own.
@@ -149,10 +194,12 @@ public static class GameCopy
     /// An empty folder, or the kit's earlier copy of the same kind: its top-level files are removed (folders such as
     /// <c>Userdata</c> with the saves stay). Deleting a hard link removes only this name; the original stays. The
     /// marker stays to the end: when a file cannot go (a game started from this copy still runs), the folder is still
-    /// known as the kit's and can be rebuilt once the game is closed.
+    /// known as the kit's and can be rebuilt once the game is closed. From the first file that has gone it is the marker of
+    /// the copy being built: what stops halfway is not taken for the copy that was there (0.9.81).
     /// </summary>
-    private static void PrepareFolder(string target, string marker)
+    private static void PrepareFolder(string target, GameCopyOptions options)
     {
+        var marker = options.MarkerFile;
         if (!Directory.Exists(target))
             return;
         bool ours = File.Exists(Path.Combine(target, marker));
@@ -167,18 +214,25 @@ public static class GameCopy
                 throw new IOException($"Папка {target} не пуста и создана не комплектом — выберите другую.");
             return;
         }
+        // (somebody may have marked the whole folder «read-only»)
+        SafeFiles.Unmark(Path.Combine(target, marker));
+        SafeFiles.Unmark(Path.Combine(target, "Userdata", "Exanima.ini"));
+        bool begun = false;
         foreach (var f in Directory.EnumerateFiles(target).ToList())
         {
             if (string.Equals(Path.GetFileName(f), marker, StringComparison.OrdinalIgnoreCase))
                 continue;
             try
             {
-                SafeFiles.Patiently(() => File.Delete(f));
+                SafeFiles.Delete(f);
+                if (!begun)
+                    SafeFiles.WriteAllText(Path.Combine(target, marker), options.MarkerText);
+                begun = true;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                throw new IOException($"Не удалось убрать {Path.GetFileName(f)} из прошлой копии — файл занят. " +
-                                      "Закройте игру, запущенную из этой копии, и повторите.", ex);
+                throw new IOException($"Не удалось убрать {Path.GetFileName(f)} из прошлой копии — его держит другая программа. " +
+                                      "Закройте её (это может быть игра из этой копии или антивирус) и повторите.", ex);
             }
         }
     }

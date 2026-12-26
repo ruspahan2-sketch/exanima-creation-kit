@@ -57,7 +57,7 @@ public static class KitMoves
     ];
 
     /// <summary>What begins it, for the game's window of skills: the heading it stands under there, Russian and English. Short: several stand in a row.</summary>
-    public static (string Russian, string English) Keys(OwnAbility a) => a.Kind == AbilityKind.Passive ? ("Сами", "By themselves") : a.By switch
+    public static (string Russian, string English) Keys(OwnAbility a) => a.Kind == AbilityKind.Passive ? ("Сами", "Automatic") : a.By switch
     {
         AbilityStart.AltClick or AbilityStart.AltClickUnarmed => ("Alt + ЛКМ", "Alt + LMB"),
         AbilityStart.AltCrouchClick => ("Alt + X + ЛКМ", "Alt + X + LMB"),
@@ -65,7 +65,7 @@ public static class KitMoves
         AbilityStart.Blow => ("ЛКМ", "LMB"),
         AbilityStart.Prone => ("Лёжа: A, D", "Lying: A, D"),
         AbilityStart.Bar => ("C и цифра", "C and a digit"),
-        _ => ("Сами", "By themselves"),
+        _ => ("Сами", "Automatic"),
     };
 
     /// <summary>Those the game of a project has besides the abilities of its own (<paramref name="own"/>): not one it has a version of, whose movement something of its own plays, that is off.</summary>

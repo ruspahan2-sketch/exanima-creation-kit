@@ -105,7 +105,7 @@ public static class GameBuild
             try
             {
                 if (Directory.Exists(temporary))
-                    Directory.Delete(temporary, recursive: true);
+                    SafeFiles.DeleteFolder(temporary);
             }
             catch (IOException)
             {

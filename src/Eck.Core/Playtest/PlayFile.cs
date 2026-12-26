@@ -54,29 +54,29 @@ public static class PlayFile
             t.Append(CultureInfo.InvariantCulture, $"time {SlowerKey} {UsualKey}\n")
                 .Append("say pace1 Время вдвое медленнее    N: ещё медленнее    M: как обычно\nsay pace2 Время вчетверо медленнее    N: ещё медленнее    M: как обычно\n")
                 .Append("say pace3 Время в десять раз медленнее    N: остановить    M: как обычно\nsay pace4 Время стоит    M: как обычно\n")
-                .Append("en say pace1 Time runs two times slower    N: slower still    M: as usual\nen say pace2 Time runs four times slower    N: slower still    M: as usual\n")
-                .Append("en say pace3 Time runs ten times slower    N: stop    M: as usual\nen say pace4 Time stands still    M: as usual\n");
+                .Append("en say pace1 Time runs 2 times slower    N: even slower    M: normal\nen say pace2 Time runs 4 times slower    N: even slower    M: normal\n")
+                .Append("en say pace3 Time runs 10 times slower    N: stop    M: normal\nen say pace4 Time stands still    M: normal\n");
         if (o.Save)
             t.Append(CultureInfo.InvariantCulture, $"save {SaveKey} {LoadKey}\n")
                 .Append("say saved Игра сохранена    F9: вернуться сюда\nsay notnow Сейчас игру не сохранить\nsay nosave Возвращаться некуда: F5 сохраняет игру\nsay tosave К СОХРАНЕНИЮ\n")
-                .Append("en say saved The game is saved    F9: back to here\nen say notnow The game cannot be saved now\nen say nosave Nothing to go back to: F5 saves the game\nen say tosave BACK TO THE SAVE\n");
+                .Append("en say saved Game saved    F9: back to this point\nen say notnow The game cannot be saved right now\nen say nosave Nothing to go back to: F5 saves the game\nen say tosave BACK TO THE SAVE\n");
         // (a copy of a player may have no Russian letters: then the English words are the only ones)
         void Say(string what, string inRussian, string inEnglish) => t.Append(russian ? $"say {what} {inRussian}\nen " : "").Append($"say {what} {inEnglish}\n");
         if (o.View || o.ViewByMod)
         {
             t.Append(CultureInfo.InvariantCulture, $"{(o.View ? "view" : "views")} {ViewKey} {(int)o.First}\n");
-            Say("view0", "Вид игры    G: из-за плеча", "The game's view    G: over the shoulder");
-            Say("view1", "Вид из-за плеча    G: из глаз    Колесо: ближе, дальше    Средняя кнопка мыши: курсор", "Over the shoulder    G: out of the eyes    Wheel: nearer, farther    Middle mouse button: pointer");
-            Say("view2", "Вид из глаз    G: вид игры    Средняя кнопка мыши: курсор", "Out of the eyes    G: the game's view    Middle mouse button: pointer");
+            Say("view0", "Вид игры    G: из-за плеча", "Game view    G: over the shoulder");
+            Say("view1", "Вид из-за плеча    G: из глаз    Колесо: ближе, дальше    Средняя кнопка мыши: курсор", "Over the shoulder    G: first person    Wheel: closer, farther    Middle mouse button: pointer");
+            Say("view2", "Вид из глаз    G: вид игры    Средняя кнопка мыши: курсор", "First person    G: game view    Middle mouse button: pointer");
             // the same in the menu of the game, whose letters are capitals
             Say("item0", "ВИД ИГРЫ", "GAME VIEW");
             Say("item1", "ВИД ИЗ-ЗА ПЛЕЧА", "OVER THE SHOULDER");
-            Say("item2", "ВИД ИЗ ГЛАЗ", "OUT OF THE EYES");
+            Say("item2", "ВИД ИЗ ГЛАЗ", "FIRST PERSON");
         }
         if (o.Bodies || o.As != 0)
             t.Append("say enter B: вселиться\nsay leave B: вернуться в себя\nsay you Вы\nsay nobody Наведите курсор на существо и нажмите B\n")
                 .Append("say silent Говорить не о чем\n")
-                .Append("en say enter B: take the body\nen say leave B: back to yourself\nen say you You\nen say nobody Point at a creature and press B\nen say silent There is nothing to talk about\n");
+                .Append("en say enter B: take over the body\nen say leave B: back to your own body\nen say you You\nen say nobody Point at a creature and press B\nen say silent There is nothing to talk about\n");
         if (o.Bodies || o.As != 0 || o.Save || o.BarsKey || o.View)
         {
             // what there is to press, for the first seconds of the game
@@ -88,7 +88,7 @@ public static class PlayFile
                 ru.Add(inRussian);
                 en.Add(inEnglish);
             }
-            Key(o.Bodies || o.As != 0, "B: вселиться", "B: take a body");
+            Key(o.Bodies || o.As != 0, "B: вселиться", "B: take over a body");
             Key(bars, "H: полоски здоровья", "H: health bars");
             Key(o.View, "G: вид", "G: view");
             Key(o.Moves, "K: навыки, приёмы", "K: skills, moves");
@@ -104,10 +104,10 @@ public static class PlayFile
         {
             // the player of a mod has to learn them: he is told where, for as long as he studies none
             if (o.Moves)
-                Say("moves", "Приёмы ближнего боя изучают в навыках: клавиша K", "Moves of close combat are learned among the skills: the key K");
+                Say("moves", "Приёмы ближнего боя изучают в навыках: клавиша K", "Close-combat moves are learned in the skills window: press K");
             // and that there are other views, when the game begins with its own
             if (o.ViewByMod)
-                Say("views", "G: вид из-за плеча, из глаз", "G: over the shoulder, out of the eyes");
+                Say("views", "G: вид из-за плеча, из глаз", "G: over the shoulder, first person");
         }
         foreach (var race in RaceTable.Load(game).Values.OrderBy(r => r.Id))
         {

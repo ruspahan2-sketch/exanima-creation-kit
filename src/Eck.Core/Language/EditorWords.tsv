@@ -95,7 +95,7 @@
 , картинка {0} × {1} будет приведена к {2} × {3}	, the {0} × {1} picture will be resized to {2} × {3}
 , лишних {0}	, extra {0}
 , начало — в теле {0}	, start in the body of {0}
-, начало — вид из глаз	, beginning out of the eyes
+, начало — вид из глаз	, beginning in first person
 , начало — вид из-за плеча	, beginning over the shoulder
 , не загрузилось {0} (см. журнал)	, {0} failed to load (see the log)
 , не найдено объектов: {0}	, objects not found: {0}
@@ -289,7 +289,7 @@ FUN_1000ae2e0: цель удара искалась и среди ног, а у 
 FUN_100157dc0: удар двумя руками брал вторую руку, не проверяя, что она пуста	FUN_100157dc0: a two-handed strike took the second hand without checking that it was empty
 FUN_100250010: перед точкой 0 кольца из восьми точек бралась точка −1, а не 7	FUN_100250010: before point 0 of a ring of eight points, point −1 was taken instead of 7
 Flail: боёк на цепи (у модели без цепи — просто дубинка)	Flail: a striker on a chain (a model without a chain is just a club)
-G в игре — по кругу: вид игры, из-за плеча, из глаз. Мышь поворачивает вид, колесо — ближе и дальше (из-за плеча). W, A, S, D — идти туда, куда смотрите; Shift — бегом, Alt — шагом. Удар, дверь, предмет — то, что посередине экрана. Щелчок средней кнопкой мыши — курсор: взять вещь, открыть, положить в сумку; ещё щелчок — убрать. Пока открыта сумка или меню, он есть и так.	In the game G goes round: the game's view, over the shoulder, out of the eyes. The mouse turns the view, the wheel brings it nearer and farther (over the shoulder). W, A, S, D — go where you look; Shift — run, Alt — walk. The blow, the door, the thing — whatever is in the middle of the screen. A click of the middle mouse button brings the pointer: take a thing, open, put it into the bag; another click puts it away. While the bag or a menu is open it is there anyway.
+G в игре — по кругу: вид игры, из-за плеча, из глаз. Мышь поворачивает вид, колесо — ближе и дальше (из-за плеча). W, A, S, D — идти туда, куда смотрите; Shift — бегом, Alt — шагом. Удар, дверь, предмет — то, что посередине экрана. Щелчок средней кнопкой мыши — курсор: взять вещь, открыть, положить в сумку; ещё щелчок — убрать. Пока открыта сумка или меню, он есть и так.	In the game G goes round: the game's view, over the shoulder, first person. The mouse turns the view, the wheel brings it nearer and farther (over the shoulder). W, A, S, D — go where you look; Shift — run, Alt — walk. The blow, the door, the thing — whatever is in the middle of the screen. A click of the middle mouse button brings the pointer: take a thing, open, put it into the bag; another click puts it away. While the bag or a menu is open it is there anyway.
 G: вид	G: view
 G: вид из-за плеча, из глаз	-
 GameEvent(C0xxxx): если у героя черта воспоминаний и этот бит ещё не стоял — надпись и рост характеристики, один раз за игру. Ставьте в зону «пока внутри» (как XAU_Memory игры).	GameEvent(C0xxxx): if the hero has the memories trait and this bit was not set yet — a caption and a stat increase, once per game. Put it in a “while inside” zone (like the game’s XAU_Memory).
@@ -344,6 +344,8 @@ UEMM {0}: файлы {1} и {2} совпадают с официальной с�
 VDF: лишняя закрывающая скобка	VDF: extra closing brace
 VDF: нет закрывающей скобки	VDF: no closing brace
 VDF: нет значения для «{0}»	VDF: no value for “{0}”
+Windows не даёт изменить файл {0}. Закройте игру, если она запущена из этой папки, и посмотрите, не остановил ли это антивирус.	Windows does not let the file {0} be changed. Close the game if it runs from this folder, and see whether your antivirus has stopped this.
+Windows не даёт изменить файл. Закройте игру, если она запущена, и посмотрите, не остановил ли это антивирус.	Windows does not let the file be changed. Close the game if it is running, and see whether your antivirus has stopped this.
 Windows не даёт устройства для звука	Windows gives no device for sound
 Windows не запустил программу: {0}	Windows did not start the program: {0}
 Windows не проиграл этот звук.	Windows did not play this sound.
@@ -741,6 +743,7 @@ x z радиус; paint x z радиус "Mat Rock"; water x z радиус гл
 {0}. Не сохранено: {1}. Исправьте или отмените (Ctrl+Z).	{0}. Not saved: {1}. Fix it or undo (Ctrl+Z).
 {0}. Открываю в Blender. Назад: «Библиотека → Своё → Своя модель» — берёт и .blend.	{0}. Opening in Blender. Back: “Library → Custom → Custom model” — it takes .blend too.
 {0}. Просмотра для этого типа нет — можно извлечь файл.	{0}. No preview for this type — you can extract the file.
+{0}. Скопировать {1} тоже нельзя: нужно {2}, свободно {3}.	{0}. {1} cannot be copied either: {2} are needed, {3} are free.
 {0}. Сохранено в проект; в игре — по F5.	{0}. Saved to the project; in the game with F5.
 {0}. Щелчок — открыть	{0}. Click — open
 {0}. Это отдельный мод: в игре он включается и выключается сам по себе	{0}. It is a mod of its own: in the game it is switched on and off by itself
@@ -762,6 +765,7 @@ x z радиус; paint x z радиус "Mat Rock"; water x z радиус гл
 {0}: {1} и так нет в игре — убирать нечего.	{0}: {1} is not in the game anyway — nothing to remove.
 {0}: {1} из {2}	{0}: {1} of {2}
 {0}: {1} из {2} уровней, всего {3} раз — {4}	{0}: {1} of {2} levels, {3} times in all — {4}
+{0}: {1} копируется	{0}: {1} is copied
 {0}: {1} новее, чем знает установщик	{0}: {1} is newer than the installer knows
 {0}: {1} объектов не найдены в {2} (оставлены с исходными именами)	{0}: {1} objects not found in {2} (kept with their original names)
 {0}: {1} повреждён ({2})	{0}: {1} is damaged ({2})
@@ -1122,9 +1126,9 @@ x z радиус; paint x z радиус "Mat Rock"; water x z радиус гл
 «Проект → Проверить проект»: все строки проверки, и то, что в порядке	“Project → Check project”: all check lines, including those that are fine
 «Сама, когда бьют» — для блока «Закрыться руками»: поставьте его первым.	“By itself, when struck at” is for the block “Cover with the hands”: put it first.
 «Своё место» — где она стояла, когда игрок пришёл в уровень.	“Own place” is where it stood when the player entered the level.
-«Сетевая игра» в главном меню: создать игру или войти к другу по адресу, до четырёх игроков, дома или через интернет. Мод нужен каждому, кто играет вместе; остальные моды у всех — одинаковые.	“Multiplayer” in the main menu: host a game or join a friend's by its address, up to four players, at home or over the internet. Everybody who plays needs this mod; the other mods have to be the same for all.
+«Сетевая игра» в главном меню: создать игру или войти к другу по адресу, до четырёх игроков, дома или через интернет. Мод нужен каждому, кто играет вместе; остальные моды у всех — одинаковые.	“Multiplayer” in the main menu: host a game or join a friend by address, up to four players, at home or over the internet. Everybody who plays needs this mod; the other mods have to be the same for all.
 «Слушать» играет его — так его получит игра (F5) и мод: везде, где игра играет этот звук. «Вернуть звук игры» убирает его.	“Listen” plays it — this is how the game (F5) and the mod will get it: everywhere the game plays this sound. “Restore game sound” removes it.
-«Сохранить» и «Загрузить» в меню игры: десять мест с картинкой, уровнем и временем. Перед загрузкой то, что было, откладывается само. Сохранения остаются, и когда мод выключен.	“Save” and “Load” in the menu of the game: ten places with a picture, the level and the time. Before loading, what you had is put aside by itself. The saves stay when the mod is off.
+«Сохранить» и «Загрузить» в меню игры: десять мест с картинкой, уровнем и временем. Перед загрузкой то, что было, откладывается само. Сохранения остаются, и когда мод выключен.	“Save” and “Load” in the menu of the game: ten slots with a picture, the level and the time. The game you were in is set aside before loading. The saves stay when the mod is off.
 «Существо уровня» или	“Level creature” or
 «вкл» — ручка {0}	“on” — handle {0}
 «выкл» — ручка {0}	“off” — handle {0}
@@ -1165,6 +1169,7 @@ x z радиус; paint x z радиус "Mat Rock"; water x z радиус гл
 Алебарда	Halberd
 Альфа-канал	Alpha channel
 Анимации (RSQ)	Animations (RSQ)
+Антивирус счёл файл {0} опасным и не дал его записать. В нём часть комплекта: добавьте папку в исключения антивируса, если доверяете ему, и повторите.	Your antivirus took the file {0} for a dangerous one and did not let it be written. It is a part of the kit: if you trust it, add the folder to the exclusions of the antivirus and try again.
 Аптека	Apothecary
 Арена	Arena
 Арена игры вместо {0}	The game's arena in place of {0}
@@ -1567,9 +1572,9 @@ x z радиус; paint x z радиус "Mat Rock"; water x z радиус гл
 Видит, как другой применил силу: взрыв, болт, поток или барьер.	Sees another use a power: an explosion, a bolt, a stream or a barrier.
 Видит, как другой пришёл в себя.	Sees another come to.
 Видит, как другой тяжело упал.	Sees another fall hard.
-Виды из-за плеча и из глаз	Views: over the shoulder, out of the eyes
-Виды из-за плеча и из глаз: клавиша G и меню игры; включается и выключается в меню «Моды»	Views over the shoulder and out of the eyes: the key G and the menu of the game; switched on and off in the menu "Mods"
-Видя летящую в голову ногу, приседает под неё и уходит в сторону. От подсечки не спасает.	Seeing a leg fly at the head, duck under it and slip aside. No help against a sweep.
+Виды из-за плеча и из глаз	Over-the-shoulder and first-person views
+Виды из-за плеча и из глаз: клавиша G и меню игры; включается и выключается в меню «Моды»	Over-the-shoulder and first-person views: the key G and the menu of the game; switched on and off in the menu “Mods”
+Видя летящую в голову ногу, приседает под неё и уходит в сторону. От подсечки не спасает.	Seeing a kick fly at the head, duck under it and slip aside. No help against a sweep.
 Вижу жетон. Проходи.	I see the token. Go on.
 Вилка	Fork
 Вилы	Pitchfork
@@ -1615,7 +1620,7 @@ x z радиус; paint x z радиус "Mat Rock"; water x z радиус гл
 Воспоминания	Memories
 Впереди, в	Ahead, at
 Впишите адрес хозяина: он виден у него в этом окне.	Write the host's address: it is shown in this window at the host's.
-Вплотную к противнику обычный удар порой становится связкой: левой и апперкот правой. Пустыми руками.	Close to a foe a plain blow now and then becomes a series: the left and an uppercut with the right. With empty hands.
+Вплотную к противнику обычный удар порой становится связкой: левой и апперкот правой. Пустыми руками.	Up close an ordinary blow sometimes becomes a combo: a left and a right uppercut. Empty hands only.
 Враг	Foe
 Врагов не осталось	No foes left
 Врагов не осталось: вещь в сумку, силы возвращаются.	No foes left: an item goes into the bag, stamina returns.
@@ -1646,7 +1651,7 @@ x z радиус; paint x z радиус "Mat Rock"; water x z радиус гл
 Всегда есть: только то, что выше	Always has: only what is above
 Всего ресурсов: {0}. Стрелки ↑ ↓ — листать, справа — просмотр.	Total resources: {0}. Arrow keys ↑ ↓ — browse, preview on the right.
 Вселиться нельзя	Cannot take the body
-Вселяться в существ (B), полоски здоровья (H), вид из-за плеча и из глаз (G), замедлить время (N, M), сохранить игру (F5, F9){0}{1}	Taking the bodies of creatures (B), health bars (H), the views over the shoulder and out of the eyes (G), slowing the time (N, M), saving the game (F5, F9){0}{1}
+Вселяться в существ (B), полоски здоровья (H), вид из-за плеча и из глаз (G), замедлить время (N, M), сохранить игру (F5, F9){0}{1}	Taking the bodies of creatures (B), health bars (H), the over-the-shoulder and first-person views (G), slowing the time (N, M), saving the game (F5, F9){0}{1}
 Вскрик	Cry
 Вставить «{0}» в пол	Insert “{0}” into the floor
 Вставить в пол	Insert into the floor
@@ -1717,8 +1722,8 @@ x z радиус; paint x z радиус "Mat Rock"; water x z радиус гл
 Вынуть «{0}» из «{1}»	Take “{0}” out of “{1}”
 Вынуть «{0}» из сумки «{1}»	Take “{0}” out of bag “{1}”
 Вынуть из сумки	Take out of bag
-Выпад и левый боковой по рёбрам: сбивает дыхание. Пустыми руками.	A lunge and a left hook to the ribs: it takes the breath away. With empty hands.
-Выпад: левой по корпусу и апперкот правой. Пустыми руками.	A lunge: the left to the body and an uppercut with the right. With empty hands.
+Выпад и левый боковой по рёбрам: сбивает дыхание. Пустыми руками.	A lunge and a left hook to the ribs: it knocks the wind out. Empty hands only.
+Выпад: левой по корпусу и апперкот правой. Пустыми руками.	A lunge: a left to the body and a right uppercut. Empty hands only.
 Выпал ключ	Key dropped
 Выполнить	Run
 Выполнить команду (Enter)	Run the command (Enter)
@@ -2142,6 +2147,7 @@ x z радиус; paint x z радиус "Mat Rock"; water x z радиус гл
 Жонглёрская булава	Juggling club
 Журнал	Log
 Журнал игры (тестовая копия)	Game log (test copy)
+Журнал лежит здесь: {0}	The log is here: {0}
 Журнал модуля: {0} (строк {1}, версия модуля {2})	Module log: {0} (lines {1}, module version {2})
 Журнал редактора: предупреждения и ошибки	Editor log: warnings and errors
 Журнал сессии: {0}	Session log: {0}
@@ -2271,6 +2277,7 @@ x z радиус; paint x z радиус "Mat Rock"; water x z радиус гл
 Звуки сцены: факелы, удары в «Физике»	Scene sounds: torches, blows in “Physics”
 Звуки: {0}	Sounds: {0}
 Здесь давно никого не было.	No one has been here for a long time.
+Здесь недоделанная копия: прошлая установка не дошла до конца. «Установить» соберёт её заново; сохранения, если они есть, останутся.	There is an unfinished copy here: the last installation stopped halfway. “Install” builds it anew; the saves, if there are any, stay.
 Здесь новая игра ставит персонажа: начало сюжета. Передвиньте его (мышью или G) — игра по F5 начнётся с нового места; поворот — R.	A new game puts the character here: the story start. Move it (with the mouse or G) — the game started with F5 will begin at the new place; rotate with R.
 Здесь появятся ваши модели (Объекты → Своя модель из файла…), формы и предметы.	Your models (Objects → Custom model from file…), shapes and items will appear here.
 Здесь уже есть сборка от {0}: она обновится, сохранения останутся.	There is a build of {0} here already: it will be updated, the saves stay.
@@ -2362,6 +2369,7 @@ x z радиус; paint x z радиус "Mat Rock"; water x z радиус гл
 Игра запущена из тестовой копии {0}, PID {1}{2}	Game launched from test copy {0}, PID {1}{2}
 Игра запущена, PID {0}	Game started, PID {0}
 Игра из редактора сейчас не запущена.	No game started from the editor is running right now.
+Игра из этой копии сейчас запущена. Закройте её и повторите.	The game is running from this copy. Close it and try again.
 Игра ищет {0} в сумке игрока и в сумках внутри неё; в руках и на теле — не ищет (по коду игры).	The game looks for {0} in the player's bag and in bags inside it; not in the hands or on the body (by the game's code).
 Игра на русском	The game in Russian
 Игра на русском (игрок меняет язык в настройках игры)	Game in Russian (the player switches the language in the game settings)
@@ -2379,7 +2387,7 @@ x z радиус; paint x z радиус "Mat Rock"; water x z радиус гл
 Игра не найдена — уровень не из чего собрать.	Game not found — nothing to build the level from.
 Игра не найдена — форму не из чего сделать.	The game was not found — there is nothing to make the shape from.
 Игра не найдена, проект создаётся без неё: {0}	Game not found, the project is created without it: {0}
-Игра не найдена. Укажите папку, где лежит Exanima.exe.{0}	The game was not found. Show the folder with Exanima.exe.{0}
+Игра не найдена. Укажите папку, где лежит Exanima.exe.{0}	The game was not found. Choose the folder with Exanima.exe.{0}
 Игра не найдена. Укажите папку: --game "D:\...\Exanima"	Game not found. Specify the folder: --game "D:\...\Exanima"
 Игра не найдена. Щёлкните, чтобы указать папку игры («Игра → Папка игры…»).	Game not found. Click to point to the game folder (“Game → Game folder…”).
 Игра не найдена: укажите её папку («Игра → Папка игры…»).	The game is not found: show its folder (“Game → Game folder…”).
@@ -2775,6 +2783,7 @@ x z радиус; paint x z радиус "Mat Rock"; water x z радиус гл
 Копия игры должна лежать вне папки игры	The game copy must be outside the game folder
 Копия игры с модами: {0}	Game copy with mods: {0}
 Копия на месте оригинала, едет за мышью	A copy in the original’s place, follows the mouse
+Копия не удалена	The copy was not removed
 Копия не удалена: {0}	The copy was not deleted: {0}
 Копия с модами удалена целиком: {0}	Copy with mods deleted completely: {0}
 Копия с модами удалена, сохранения оставлены: {0}	Copy with mods deleted, saves kept: {0}
@@ -3019,7 +3028,7 @@ x z радиус; paint x z радиус "Mat Rock"; water x z радиус гл
 Мод больше не будет требовать {0}	The mod will no longer require {0}
 Мод в папке игры	Mod in the game folder
 Мод готов. Запустите Steam, затем откройте лаунчер совместной игры.	The mod is ready. Start Steam, then open the co-op launcher.
-Мод для Exanima {0}{1}	Mod for Exanima {0}{1}
+Мод для Exanima «{0}»{1}{2}	Mod for Exanima “{0}”{1}{2}
 Мод добавлен: {0} ({1})	Mod added: {0} ({1})
 Мод ещё не установлен: «Страница мода (скачать)» → распаковать → «Exanima Co-op.exe» → Install.	The mod is not installed yet: “Mod page (download)” → unpack → “Exanima Co-op.exe” → Install.
 Мод комплекта не записан: {0}	The mod of the kit could not be written: {0}
@@ -3116,6 +3125,7 @@ x z радиус; paint x z радиус "Mat Rock"; water x z радиус гл
 На	By
 На арене игры: проверить навыки и удары друг на друге	On the game's arena: try abilities and blows on one another
 На диске {0} мало места: копии нужно около {1}, свободно {2}.	Not enough space on drive {0}: the copy needs about {1}, {2} free.
+На диске кончилось место.	The disk is full.
 На кого	On whom
 На него напали	He was attacked
 На острове	On the island
@@ -3263,8 +3273,8 @@ x z радиус; paint x z радиус "Mat Rock"; water x z радиус гл
 Не удалось сделать резервную копию {0}: {1}	Could not make a backup of {0}: {1}
 Не удалось создать жёсткую ссылку {0}: {1}	Could not create hard link {0}: {1}
 Не удалось сохранить настройки: {0}	Could not save settings: {0}
-Не удалось убрать {0} из прошлой копии — файл занят. Закройте игру, запущенную из этой копии, и повторите.	Could not remove {0} from the previous copy — the file is in use. Close the game launched from this copy and try again.
-Не удалось удалить {0} — файл занят. Закройте игру из этой копии и повторите.	Could not delete {0} — the file is in use. Close the game running from this copy and try again.
+Не удалось убрать {0} из прошлой копии — его держит другая программа. Закройте её (это может быть игра из этой копии или антивирус) и повторите.	{0} of the previous copy could not be removed: another program holds it. Close that program (it may be the game started from this copy, or an antivirus) and try again.
+Не удалось удалить {0}: его держит другая программа. Закройте её (это может быть игра из этой копии или антивирус) и повторите.	{0} could not be deleted: another program holds it. Close that program (it may be the game started from this copy, or an antivirus) and try again.
 Не указан параметр «{0}». Справка: eck help	Option “{0}” not given. Help: eck help
 Не указан проект: --project <папка>	No project given: --project <folder>
 Не указан файл мода (копия без модов — ключ --plain). Справка: eck help	No mod file given (a copy without mods — the option --plain). Help: eck help
@@ -3906,7 +3916,7 @@ x z радиус; paint x z радиус "Mat Rock"; water x z радиус гл
 Пока ничего: в самой игре есть кружки, миски и мешки припасов, но съесть их нельзя.	Nothing yet: the game itself has mugs, bowls and sacks of provisions, but they cannot be eaten.
 Пока она работает, фокуса у него меньше на столько. У «Пузыря» игры — 25	While it works, the caster has this much less focus. The game’s “Bubble” has 25
 Пока оно идёт. Для уклона: приседает, откидывается	While it goes on. For stepping out of the way: he ducks, leans back
-Пока противник бьёт — шаг в сторону и левой ему сбоку. Пустыми руками.	While a foe strikes: a step aside and a left hook from his flank. With empty hands.
+Пока противник бьёт — шаг в сторону и левой ему сбоку. Пустыми руками.	While the foe strikes: a sidestep and a left hook from the flank. Empty hands only.
 Пока хозяин не начал, у друзей надпись WAITING FOR THE HOST. Потом CREATE (новый персонаж, только в новой игре) или POSSESS (взять свободного персонажа отряда).	Until the host begins, friends see WAITING FOR THE HOST. Then CREATE (a new character, only in a new game) or POSSESS (take a free squad character).
 Покажи товар.	Show me your goods.
 Показана она — так её получит игра (F5) и мод: везде, где игра берёт эту текстуру. «Вернуть как в игре» убирает её.	It is shown — this is how the game (F5) and the mod will get it: everywhere the game uses this texture. “Restore as in the game” removes it.
@@ -3920,6 +3930,7 @@ x z радиус; paint x z радиус "Mat Rock"; water x z радиус гл
 Показать в проводнике	Show in Explorer
 Показать всю сцену сверху	Show the whole scene from above
 Показать всё	Show all
+Показать журнал	Show the log
 Показать нечего	Nothing to show
 Показать одну группу объектов; щелчок по заголовку группы в списке сворачивает и разворачивает её	Show one group of objects; clicking a group's header in the list collapses and expands it
 Показать прозрачность (альфа-канал) текстуры серым	Show the texture’s transparency (alpha channel) in gray
@@ -3937,7 +3948,7 @@ x z радиус; paint x z радиус "Mat Rock"; water x z радиус гл
 Полная борода	Full beard
 Полнота {0} %	Fullness {0}%
 Полнота, %	Fullness, %
-Полный разворот и тыльная сторона правого кулака в голову: быстрее удара ногой. Пустыми руками.	A full turn and the back of the right fist to the head: quicker than a kick. With empty hands.
+Полный разворот и тыльная сторона правого кулака в голову: быстрее удара ногой. Пустыми руками.	A full spin and the back of the right fist to the head: faster than a kick. Empty hands only.
 Половник	Ladel
 Положение створки в уровне не записано — в игре она будет приоткрыта, как в модели. Нажмите «Закрыть» или поставьте угол.	The leaf's position isn't saved in the level — in the game it will be ajar, as in the model. Press “Close” or set an angle.
 Положено: «{0}» (G{1}) {2}{3}. G — двигать, R — повернуть, Ctrl + Z — отменить; свойства — справа.	Placed: “{0}” (G{1}) {2}{3}. G — move, R — rotate, Ctrl + Z — undo; properties — on the right.
@@ -4072,7 +4083,7 @@ x z радиус; paint x z радиус "Mat Rock"; water x z радиус гл
 Прилавок	Counter
 Припасы	Supplies
 Приручить	Tame
-Присев, разворот и нога под ноги: противник падает, даже если закрылся руками.	Crouch, turn and take the legs from under him: he falls even behind his guard.
+Присев, разворот и нога под ноги: противник падает, даже если закрылся руками.	Crouch, spin and sweep the legs: the foe falls even when guarding.
 Приходит за	Comes in
 Причёска	Hairstyle
 Причёска {0}: {1}	Hairstyle {0}: {1}
@@ -4134,6 +4145,7 @@ x z радиус; paint x z радиус "Mat Rock"; water x z радиус гл
 Проводник не открылся: {0}	Explorer did not open: {0}
 Программа материала {0} не собрана: {1}	Material program {0} was not built: {1}
 Программа сборки в копии не обновлена: {0}	The program that builds the copy was not updated: {0}
+Программа сборки не легла рядом с модами (так бывает из-за антивируса): моды, которые меняют файлы игры, включайте этим установщиком, а не в меню игры.	The program that rebuilds the copy could not be put beside the mods (an antivirus may do that): switch the mods that change the game's files with this installer, not in the menu of the game.
 Программы материалов (textures.flb) не прочитаны: {0}	Material programs (textures.flb) were not read: {0}
 Прогулка	Walk
 Прогулка (Shift + `): мышь — взгляд, W A S D или стрелки — идти, Q / E — вниз / вверх, Shift — быстрее, колесо — скорость. Левая кнопка или Enter — остаться в новом месте, правая или Esc — вернуться.	Walk (Shift + `): mouse — look, W A S D or arrows — walk, Q / E — down / up, Shift — faster, wheel — speed. Left button or Enter — stay in the new place, right button or Esc — go back.
@@ -4226,7 +4238,7 @@ x z радиус; paint x z радиус "Mat Rock"; water x z радиус гл
 Пружина: ручка сама возвращается в покой	Spring: the handle returns to rest by itself
 Прут	Bar
 Прут решётки	Cage bar
-Прыжок и удар левой ногой: достаёт дальше любого другого приёма и валит с ног.	Leap and strike with the left leg: it reaches farther than any other move and knocks down.
+Прыжок и удар левой ногой: достаёт дальше любого другого приёма и валит с ног.	Leap and kick with the left leg: it reaches farther than any other move and knocks the foe down.
 Прямые	Straight
 Прямые волосы	Straight hair
 Пузырь	Bubble
@@ -4268,7 +4280,7 @@ x z радиус; paint x z радиус "Mat Rock"; water x z радиус гл
 Развитие тела: {0}	Growth of the body: {0}
 Развитие тела: {0}. В игру — по F5.	Growth of the body: {0}. Into the game — F5.
 Развитие тела: {0}; еды и питья: {1}	Growth of the body: {0}; food and drink: {1}
-Разворот и нога в голову. Попал — противник падает. С двуручным оружием не выйдет.	Turn and strike the head with the leg. Whoever is hit goes down. Not with a two-handed weapon.
+Разворот и нога в голову. Попал — противник падает. С двуручным оружием не выйдет.	Spin and kick to the head. Whoever is hit goes down. Not with a two-handed weapon.
 Разговор	Talk
 Разговор {0} убран из проекта	Talk {0} removed from the project
 Разговор «{0}» не читается обратно	Talk “{0}” cannot be read back
@@ -4417,7 +4429,7 @@ x z радиус; paint x z радиус "Mat Rock"; water x z радиус гл
 Руки	Arms
 Руки выше локтя	Upper arms
 Руки при этом	Hands meanwhile
-Руки сами закрывают голову, когда противник бьёт, а вы нет: от удара доходит малая часть. Пустыми руками.	The hands cover the head by themselves when a foe strikes and you do not: little of the blow gets through. With empty hands.
+Руки сами закрывают голову, когда противник бьёт, а вы нет: от удара доходит малая часть. Пустыми руками.	Your hands cover your head by themselves when a foe strikes and you do not: little of the blow gets through. Empty hands only.
 Руки у головы	Hands at the head
 Рукой не взять	Can't be taken by hand
 Рукоять	Grip
@@ -4477,7 +4489,7 @@ x z радиус; paint x z радиус "Mat Rock"; water x z радиус гл
 Сама игра не найдена: {0}. Копия собирается из её файлов.	The game itself was not found: {0}. The copy is built out of its files.
 Самая тяжёлая вещь	Heaviest thing
 Самая тяжёлая вещь уровня, которую он возьмёт мышью: табурет 5 кг, скамья 20, сундук 50. Обычный человек игры — 12 кг	The heaviest thing of the level he takes with the mouse: a stool 5 kg, a bench 20, a chest 50. An ordinary man of the game — 12 kg
-Сами	By themselves
+Сами	Automatic
 Само не случается: его начинает блок «Другое событие». Так один и тот же ряд блоков служит нескольким событиям.	It does not happen on its own: the “Other event” block starts it. This way one row of blocks serves several events.
 Самый быстрый бег. Гниющие люди до него не разгоняются: чем сильнее разложение, тем ближе к обычному бегу.	The fastest run. Rotting people do not reach it: the stronger the decay, the closer to a normal run.
 Сандалии	Sandals
@@ -4485,7 +4497,7 @@ x z радиус; paint x z радиус "Mat Rock"; water x z радиус гл
 Сапожный молоток	Cobbler's hammer
 Сбивает с ног	Knocks down
 Сбит с ног.	Knocked down.
-Сбитый с ног и упавший на спину, вскакивает сам.	Knocked down on the back, he springs to his feet at once.
+Сбитый с ног и упавший на спину, вскакивает сам.	Knocked down on your back, you spring to your feet at once.
 Сбитый с ног и упавший на спину, он сам вскакивает на ноги.	Knocked down on his back, he leaps to his feet by himself.
 Сбить с ног	Knock down
 Сближение	Approach
@@ -4926,7 +4938,7 @@ x z радиус; paint x z радиус "Mat Rock"; water x z радиус гл
 Состояние: {0}. Синхронизация: {1}. Появление: {2}.	State: {0}. Sync: {1}. Appearance: {2}.
 Сохранение {0} не прочитано: {1}	The save {0} could not be read: {1}
 Сохранение и загрузка	Saving and loading
-Сохранение и загрузка: десять мест в меню игры; включается и выключается в меню «Моды»	Saving and loading: ten places in the menu of the game; switched on and off in the menu “Mods”
+Сохранение и загрузка: десять мест в меню игры; включается и выключается в меню «Моды»	Saving and loading: ten slots in the menu of the game; switched on and off in the menu “Mods”
 Сохранение играли в {0}: он снова вместо {1}	The save was played in {0}: it is in place of {1} again
 Сохранение игры	Game save
 Сохранения	Saves
@@ -5519,7 +5531,7 @@ x z радиус; paint x z радиус "Mat Rock"; water x z радиус гл
 Укажите папку целиком, с буквой диска.	Give the whole folder, with the letter of the drive.
 Указать	Pick
 Указать лаунчер…	Point to launcher…
-Указать папку игры…	Show the game folder…
+Указать папку игры…	Choose the game folder…
 Уклон от ноги	Kick Evasion
 Укол (thrust)	Thrust (thrust)
 Украшение	Decoration
@@ -5623,14 +5635,18 @@ x z радиус; paint x z радиус "Mat Rock"; water x z радиус гл
 Файл FBX обрывается или повреждён	The FBX file breaks off or is damaged
 Файл glTF не читается: {0}	The glTF file cannot be read: {0}
 Файл {0} в папке проекта (игра его не читает)	File {0} in the project folder (the game doesn't read it)
+Файл {0} занят другой программой. Закройте её и повторите.	The file {0} is in use by another program. Close that program and try again.
 Файл {0} занят. Закройте программу, которая его держит (может быть, игру из этой копии), и повторите.	The file {0} is in use. Close the program that holds it (it may be the game of this copy) and try again.
 Файл {0} не открыт как мод: {1}	File {0} did not open as a mod: {1}
+Файл {0} помечен «Только чтение», как и файл самой игры. Снимите эту пометку с файлов игры (свойства папки игры) и повторите.	The file {0} is marked “Read-only”, and so is the file of the game itself. Take this mark off the game's files (properties of the game folder) and try again.
+Файл {0} помечен «Только чтение». Снимите эту пометку в его свойствах и повторите.	The file {0} is marked “Read-only”. Take this mark off in its properties and try again.
 Файл {0} слишком большой для мода ({1} МБ)	File {0} is too large for a mod ({1} MB)
 Файл «{0}» из папки, куда распакован мод	The “{0}” file from the folder where the mod is unpacked
 Файл Блендера, FBX с Mixamo, glTF или BVH	A Blender file, FBX from Mixamo, glTF or BVH
 Файл Блендера, FBX с Mixamo, glTF или BVH. Читает его Блендер — это несколько секунд	A Blender file, FBX from Mixamo, glTF or BVH. Blender reads it — that takes a few seconds
 Файл больше не найден: {0}	The file is no longer found: {0}
 Файл движений обрезан	The motions file is truncated
+Файл журнала этого запуска: по нему видно, что именно не получилось. Его можно отправить тому, кто поможет	The log file of this run: it shows what exactly went wrong. You can send it to somebody who helps you
 Файл земли проекта испорчен	The project's file of the ground is spoiled
 Файл и игра	File and game
 Файл игры изменился во время подготовки копии: {0}. Проверьте целостность файлов в Steam.	A game file changed while the copy was being prepared: {0}. Verify the files’ integrity in Steam.
@@ -5933,6 +5949,7 @@ x z радиус; paint x z радиус "Mat Rock"; water x z радиус гл
 Энергия: треск тока	Energy: crackle of current
 Энергия: удар током	Energy: electric shock
 Эспаньолка с усами	Goatee with mustache
+Эта копия не доделана: её установка не дошла до конца. Поставьте моды в неё ещё раз.	This copy is unfinished: its installation stopped halfway. Install the mods into it once more.
 Эта папка внутри папки игры — выберите другую.	This folder is inside the game folder — choose another.
 Эта папка уже открыта{0}: {1} — {2}.	This folder is already open{0}: {1} — {2}.
 Эта плита работает только в плитке пола с выемкой, а она есть лишь у набора GEFS_UWA01. На любом полу работает «PressPlate U01».	This plate works only in a recessed floor tile, which only the GEFS_UWA01 set has. On any floor use “PressPlate U01”.
@@ -5968,6 +5985,7 @@ x z радиус; paint x z радиус "Mat Rock"; water x z радиус гл
 Этот уровень открыт только для просмотра (его устройство комплект не умеет записать).	This level is open for viewing only (the kit cannot write its structure).
 Этот уровень открыт только для просмотра — персонажа в нём не передвинуть.	This level is open for viewing only — the character cannot be moved in it.
 Этот уровень сохраняется под своим именем ({0}), а не вместо уровня игры: номера локации у него нет, игра не знает, откуда пришёл персонаж. Переходы работают у уровней, которые заменяют уровни игры.	This level is saved under its own name ({0}), not in place of a game level: it has no location number, and the game doesn't know where the character came from. Transitions work for levels that replace game levels.
+Этот установщик запущен из самой копии. Удалите её установщиком из архива с модами.	This installer was started from the copy itself. Remove the copy with the installer from the archive with the mods.
 Этот факел кладёт рядом с персонажем сама игра в начале новой игры: он идёт за персонажем, отдельно его не сдвинуть.	This torch is placed next to the character by the game itself at the start of a new game: it follows the character and cannot be moved separately.
 Этот шаблон у {0} объектов: сигнал получает первый, не этот. Выберите этот объект целью у рычага — он получит свой шаблон.	This template has {0} objects: the first one gets the signal, not this one. Choose this object as the lever’s target — it will get its own template.
 Этот шаблон у {0} объектов: сигнал получает этот — он первый.	This template has {0} objects: this one gets the signal — it is the first.
@@ -5993,7 +6011,7 @@ x z радиус; paint x z радиус "Mat Rock"; water x z радиус гл
 Ящик	Crate
 Ящик, тумба, плита перекрытия, помост: ширина, высота, глубина	Crate, cabinet, floor slab, platform: width, height, depth
 а a|б b|в v|г g|д d|е e|ё e|ж zh|з z|и i|й j|к k|л l|м m|н n|о o|п p|р r|с s|т t|у u|ф f|х h|ц c|ч ch|ш sh|щ sch|ъ |ы y|ь |э e|ю yu|я ya	-
-автор {0}	author {0}
+автор {0}	by {0}
 автосохранение	autosave
 адрес:порт сервера	server address:port
 аеёиоуыэюяaeiouy	-
@@ -6300,7 +6318,7 @@ x z радиус; paint x z радиус "Mat Rock"; water x z радиус гл
 держать щит, начиная удар	keep the shield up while beginning a blow
 держит обе перед собой, как «Барьер»	holds both in front, like “Barrier”
 дерётся с врагами	fights foes
-десять мест в меню игры	ten places in the menu of the game
+десять мест в меню игры	ten slots in the menu of the game
 деталей нет	no parts
 деталь оружия: ComponentTex/<имя>d (догадка для просмотра)	weapon part: ComponentTex/<name>d (a guess for the preview)
 длина {0} см (в игре {1}),	length {0} cm (in the game {1}),
@@ -6462,7 +6480,7 @@ x z радиус; paint x z радиус "Mat Rock"; water x z радиус гл
 игры	game
 идёт: > {1} м — бежит	walking: > {1} m — runs
 из базы существ уровня	from the level creature database
-из глаз	out of the eyes
+из глаз	first person
 из деталей, как у	from parts, like
 из копии убрано: {0}/{1}	removed from the copy: {0}/{1}
 из положения лёжа	from lying
@@ -6592,6 +6610,7 @@ x z радиус; paint x z радиус "Mat Rock"; water x z радиус гл
 копировать выбранное и вставить копию в тот же уровень	copy the selection and paste the copy into the same level
 копия выбранного, сразу едет за мышью	a copy of the selection, which follows the mouse at once
 копия игры с модами	a copy of the game with mods
+копия не доделана: установка не дошла до конца	unfinished copy: the installation stopped halfway
 копия объекта уровня «{0}» (с его настройками)	copy of level object “{0}” (with its settings)
 кора	bark
 кора со мхом	mossy bark

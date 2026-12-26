@@ -294,7 +294,7 @@ public class PlaytestTests
         using (File.Open(Path.Combine(copy, GameInstall.ExeName), FileMode.Open, FileAccess.Read, FileShare.None))
         {
             var ex = Assert.Throws<IOException>(() => PlaytestBuilder.Prepare(install!, copy, new PlaytestOptions()));
-            Assert.Contains("занят", ex.Message);
+            Assert.Contains("держит другая программа", ex.Message);
         }
         // …and the folder is still the kit's copy: once the game is closed, the next rebuild works
         Assert.True(File.Exists(Path.Combine(copy, PlaytestBuilder.MarkerFile)));

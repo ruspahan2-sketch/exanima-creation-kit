@@ -86,6 +86,42 @@ public class TongueTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void What_a_mod_is_called_by_its_author_stays_whole()
+    {
+        var book = new TongueBook("Сохранение\tSave\n{0} и {1}\t{0} and {1}\n{0} из {1}\t{0} of {1}\nавтор {0}\tauthor {0}\n{0} требует мод {1} — добавьте его в список.\t{0} requires the mod {1}: add it to the list.\nМеч\tSword\n");
+        Assert.Equal("“Сохранение и загрузка” 1.0 — author Гас", book.Translate("«Сохранение и загрузка» 1.0 — автор Гас"));
+        Assert.Equal("“Виды из глаз” 1.0 requires the mod “Sword”: add it to the list.", book.Translate("«Виды из глаз» 1.0 требует мод «Меч» — добавьте его в список."));
+        // (what is not in quotes is met piece by piece, as before)
+        Assert.Equal("Save and загрузка", book.Translate("Сохранение и загрузка"));
+
+        var m = new Mods.ModManifest { Name = "Остров", NameEn = "The island", Version = "1.0" };
+        var shelf = new Mods.ShelfMod { Title = "Остров", TitleEn = "The island", Version = "1.0" };
+        Assert.Equal(("«Остров» 1.0", "«Остров» 1.0"), (m.Title, shelf.Shown));
+        try
+        {
+            Tongue.Speak(true);
+            Assert.Equal(("«The island» 1.0", "«The island» 1.0"), (m.Title, shelf.Shown));
+            Assert.Equal("«Остров» 1.0", new Mods.ModManifest { Name = "Остров", Version = "1.0" }.Title);
+            Assert.Equal("Сохранение и загрузка — разное", Tongue.Whole("Сохранение и загрузка — разное"));
+            Assert.Equal("Multiplayer", Tongue.Whole("Сетевая игра"));
+            Assert.Equal(("Сохранение и загрузка — разное", "Multiplayer"), (Tongue.T(Tongue.Own("Сохранение и загрузка — разное")), Tongue.T(Tongue.Own("Сетевая игра"))));
+            // written in both languages it is read in one
+            const string both = "Остров у моря.\r\nAn island by the sea, with a town.\nhttps://example.com/a/b/c/d/e/f";
+            Assert.Equal("An island by the sea, with a town.\nhttps://example.com/a/b/c/d/e/f", Tongue.Whole(both));
+            // the note in a mod is of two halves, whoever builds it
+            var note = Mods.ModBuilder.Readme(m);
+            Assert.Contains("«Остров» 1.0", note);
+            Assert.Contains("“The island” 1.0", note);
+        }
+        finally
+        {
+            Tongue.Speak(false);
+        }
+        Assert.Equal(("Остров", "Island"), (Tongue.T(Tongue.Own("Остров")), Tongue.Own("Island")));
+        Assert.Equal("Остров у моря.\r\nhttps://example.com/a/b/c/d/e/f", Tongue.T(Tongue.Own("Остров у моря.\r\nAn island by the sea, with a town.\nhttps://example.com/a/b/c/d/e/f")));
+    }
+
+    [Fact]
     public void Russian_is_the_language_until_another_is_chosen_and_what_is_written_into_a_project_is_in_it()
     {
         Assert.False(Tongue.English);

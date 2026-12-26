@@ -13,6 +13,9 @@
  *
  * The shaders of the game are changed on their way to the driver (eck_fast.c), the numbers go to all of them at once, by one block. In the game's own view they do what they always did.
  * What the haze and the sky are is written in Air.glsl and Sky.glsl (src/Eck.Core/Levels): the free camera of the editor shows the same.
+ *
+ * The eye itself may be in the water (0.9.81): over his shoulder, or out of his eyes, where the sea is over his head. SEEN: there was no water at all then, the bottom lay dry as a desert under the sky. The haze is the
+ * water itself there: its colour, lighter upwards, red gone first, and after some twenty metres nothing is left of a thing; no sky stands behind it, and the surface is seen from below (eckUnder of Deep.glsl).
  */
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -146,6 +149,37 @@ static void OpenLight(float out[3], const BYTE *env, const float *sun, float up)
         out[i] = gi[i] * F32AT(env, 0xD4 + i * 4) * 15 * lift;
 }
 
+#define IN_WATER 2.0f           /* `on`, when the eye is in the water */
+#define WATER_SIGHT 1300.0f     /* so far it goes till 1/e of a thing is left there, cm */
+#define WATER_CLEAR 60.0f       /* the water about the eye that takes nothing yet, cm */
+#define WATER_THIN 1e-7f        /* the haze of the water does not thin out upwards (not 0: it is divided by) */
+#define DOWN 0.6f               /* so much of what a sea sends back is its colour looking down in it */
+#define UPWARDS 2.6f            /* and looking up */
+
+/* The eye is in the water: the light there comes from above, and it is what the sea sends back out of itself (eckDeep of Sky.glsl), or a pool */
+static void InWater(Air *a)
+{
+    static const float Sea[3] = {0.030f, 0.135f, 0.175f}, Pool[3] = {0.070f, 0.105f, 0.075f}, White[3] = {0.10f, 0.16f, 0.15f};
+    float sheet, bottom, all;
+    int kind = WaterSheet(a->eye[0], a->eye[2], &sheet, &bottom), i;
+    if (!a->on || !kind || a->eye[1] >= sheet || a->eye[1] < bottom - 40)
+        return;
+    all = (a->above[0] + a->above[1] + a->above[2]) / 3 * 0.55f + (a->away[0] + a->away[1] + a->away[2]) / 3 * 0.35f + (a->light[0] + a->light[1] + a->light[2]) / 3 * 0.02f;
+    a->on = IN_WATER;
+    for (i = 0; i < 3; i++)
+    {
+        const float own = (kind == 2 ? Sea : Pool)[i] * all;
+        a->away[i] = own * DOWN;
+        a->towards[i] = own * UPWARDS;
+        a->shine[i] = White[i] * all;
+    }
+    a->dense = 1 / WATER_SIGHT;
+    a->thin = WATER_THIN;
+    a->begins = WATER_CLEAR;
+    a->base = sheet;
+    a->sea = -1e9f;
+}
+
 static void Reckon(Air *a, BYTE *env, const float *eye, int ours)
 {
     BYTE *sun = PTRAT(env, 0xF8);
@@ -201,6 +235,7 @@ static void Reckon(Air *a, BYTE *env, const float *eye, int ours)
         a->end[0] = end * 0.78f;
         a->end[1] = end;
     }
+    InWater(a);
 }
 
 void AirFrame(BYTE *env, const float *eye, int ours)

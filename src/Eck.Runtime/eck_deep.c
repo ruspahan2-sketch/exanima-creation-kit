@@ -13,6 +13,9 @@
  * How it looks is written in Deep.glsl (src/Eck.Core/Levels): the view of the editor has the same water.
  * The pictures the module paints (eck_water_draw.c) tell of the foam, the light on the bottom, the damp sand, the depth and the lean of the waves then, not of a colour.
  *
+ * Hair (0.9.80, the user: «Волосы под водой видны»). It lets some light through, so the game draws it after all that is solid, among the sheets of water themselves, and a sheet leaves no depth behind: SEEN,
+ * the hair of whoever had his head under water lay on top of the sea in its full colour. Once a sheet stands in the picture, what of the hair is under the surface goes the way everything there does (Hair.glsl).
+ *
  * The shader is known by its material: no other surface of the game with a colour, a relief and a gloss has an opacity that falls with the angle too, and the numbers it falls by are the kit's (GroundWater.Material: by 0.02, five times as steep as usual).
  */
 #define WIN32_LEAN_AND_MEAN
@@ -23,6 +26,7 @@
 #include <string.h>
 #include "eck_air.h"
 #include "eck_deep.h"
+#include "eck_water.h"
 
 #define PICTURES 0x49ACB0       /* how many it draws side by side, less one */
 #define PICTURE_AT 0x49ACD0     /* the place of each: x, y, width, height */
@@ -56,7 +60,7 @@ typedef ptrdiff_t GLsizeiptr, GLintptr;
     F(void, BindRenderbuffer, (GLenum, GLuint)) F(void, GetRenderbufferParameteriv, (GLenum, GLenum, GLint *)) F(void, BindSampler, (GLuint, GLuint)) \
     F(void, CopyImageSubData, (GLuint, GLenum, GLint, GLint, GLint, GLint, GLuint, GLenum, GLint, GLint, GLint, GLint, GLsizei, GLsizei, GLsizei))
 #define OLD(F) \
-    F(void, GetIntegerv, (GLenum, GLint *)) F(void, GenTextures, (GLsizei, GLuint *)) F(void, BindTexture, (GLenum, GLuint)) F(void, TexParameteri, (GLenum, GLenum, GLint)) F(GLenum, GetError, (void)) \
+    F(GLboolean, IsEnabled, (GLenum)) F(void, Enable, (GLenum)) F(void, Disable, (GLenum)) F(void, GetIntegerv, (GLenum, GLint *)) F(void, GenTextures, (GLsizei, GLuint *)) F(void, BindTexture, (GLenum, GLuint)) F(void, TexParameteri, (GLenum, GLenum, GLint)) F(GLenum, GetError, (void)) \
     F(void, TexImage2D, (GLenum, GLint, GLint, GLsizei, GLsizei, GLint, GLenum, GLenum, const void *)) F(void, GetTexLevelParameteriv, (GLenum, GLint, GLenum, GLint *))
 #define DECLARE(type, name, args) static type(APIENTRY *p##name) args;
 NEW(DECLARE)
@@ -164,6 +168,49 @@ char *DeepShader(const char *text)
     }
     Put(to, p);
     return out;
+}
+
+/* the surface of the water over somebody's head, 1 - it is there and painted already, 1 - a sea, 0 - a pool */
+#define HAIR_BINDING 15
+static const char HairBlock[] = "layout(std140) uniform EckHair { vec4 eckOver; };\n";
+static const char HairUnder[] = " FragColor = eckDrowned(FragColor, vrPos.xyz, ViewPos.xyz, eckOver);";
+
+static const char *HairLook(void)
+{
+    static const char *text;
+    if (!text && (text = LookText("HAIR", HairBlock)) == NULL)
+        text = "";
+    return text;
+}
+
+char *HairShader(const char *text)
+{
+    static const char Known[] = "b = 1.5 + dot(vwr, nrm) * 0.75;", Last[] = "FragColor = diffuse;";
+    const char *main_ = strstr(text, "void main()"), *last = strstr(text, Last);
+    char *out, *to;
+    if (g_ready < 0 || !main_ || !last || last < main_ || strstr(last + 1, Last) || !strstr(text, Known) || !strstr(text, "in vec4 vrPos;") || strstr(text, "EckHair") || !*HairLook())
+        return NULL;
+    if ((out = (char *)malloc(strlen(text) + strlen(HairLook()) + sizeof HairUnder + 1)) == NULL)
+        return NULL;
+    memcpy(out, text, main_ - text);
+    to = Put(out + (main_ - text), HairLook());
+    last += sizeof Last - 1;
+    memcpy(to, main_, last - main_);
+    to = Put(to + (last - main_), HairUnder);
+    Put(to, last);
+    return out;
+}
+
+int HairLinked(unsigned program)
+{
+    GLuint at;
+    static int said;
+    if (!Functions() || (at = pGetUniformBlockIndex(program, "EckHair")) == 0xFFFFFFFFu)
+        return 0;
+    pUniformBlockBinding(program, at, HAIR_BINDING);
+    if (!said++)
+        Log("deep hair program=%u", program);
+    return 1;
 }
 
 static int g_programs;
@@ -335,4 +382,49 @@ void DeepBehind(void)
     }
     pBindBuffer(GL_COPY_WRITE_BUFFER, g_buffer);
     pBufferSubData(GL_COPY_WRITE_BUFFER, 0, sizeof g_lens, &g_lens);
+}
+
+/* The game draws the face of a sheet alone, and that looks up. Who is in the water sees the other */
+int DeepSides(void)
+{
+    if (AirNow()->on < 1.5f || g_ready < 0 || !Functions() || !pIsEnabled(GL_CULL_FACE))
+        return 0;
+    pDisable(GL_CULL_FACE);
+    return 1;
+}
+
+void DeepSidesBack(void) { pEnable(GL_CULL_FACE); }
+
+void DeepHair(const BYTE *thing)
+{
+    static GLuint buffer;
+    static float told[4];
+    float over[4] = {0}, bottom;
+    const float *at = thing ? (const float *)(thing + 0x20) : NULL;       /* (the middle of the hair; NULL - somebody in a window of the game) */
+    GLint was = 0;
+    int kind;
+    if (g_ready < 0 || !Functions())
+        return;
+    if (at && g_copied && g_lens.z[2] > 0 && (kind = WaterSheet(at[0], at[2], &over[0], &bottom)) != 0 && at[1] < over[0] + 60)
+    {
+        over[1] = 1;
+        over[2] = kind == 2 ? 1.0f : 0.0f;
+    }
+    else
+        over[0] = 0;
+    if (buffer && !memcmp(told, over, sizeof told))
+        return;
+    memcpy(told, over, sizeof told);
+    if (!buffer)
+    {
+        pGetIntegerv(GL_UNIFORM_BUFFER_BINDING, &was);
+        pGenBuffers(1, &buffer);
+        pBindBuffer(GL_COPY_WRITE_BUFFER, buffer);
+        pBufferData(GL_COPY_WRITE_BUFFER, sizeof told, told, GL_DYNAMIC_DRAW);
+        pBindBufferBase(GL_UNIFORM_BUFFER, HAIR_BINDING, buffer);
+        pBindBuffer(GL_UNIFORM_BUFFER, (GLuint)was);
+        return;
+    }
+    pBindBuffer(GL_COPY_WRITE_BUFFER, buffer);
+    pBufferSubData(GL_COPY_WRITE_BUFFER, 0, sizeof told, told);
 }

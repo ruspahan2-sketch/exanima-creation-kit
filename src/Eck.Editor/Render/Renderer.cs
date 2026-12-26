@@ -474,9 +474,11 @@ public sealed partial class Renderer : IDisposable
             gl.Enable(EnableCap.PolygonOffsetFill);
             gl.PolygonOffset(-1f, -64f);
             // water lies over the stains of its bottom, hair is over the water
+            int painted = 0;
             foreach (bool hair in new[] { false, true })
             {
                 Begin();
+                _over.Clear();
                 foreach (var g in transparent)
                 {
                     if (g.Hair != hair)
@@ -497,6 +499,8 @@ public sealed partial class Renderer : IDisposable
                             continue;
                         var m = g.Own != null && string.Equals(file.Name, g.Own.Name, StringComparison.OrdinalIgnoreCase) ? g.Own : file;
                         // (a head of hair is drawn whole before the next one)
+                        if (m.Hair)
+                            _over[_pieceCount] = painted > 0 ? WaterOver(g, world) : default;
                         Add(g, n, m, (m.Hair ? (long)(_pieceCount + 1) << 21 : 0) | (long)LookOf(m) << 1 | (walls ? 1L : 0), skip);
                     }
                 }
@@ -514,6 +518,7 @@ public sealed partial class Renderer : IDisposable
                     BindMaterial(m);
                     if (m.Hair)
                     {
+                        _lit.Set("eckOver", _over.GetValueOrDefault(i));
                         // strands are seen from both sides: the far side of the shell first, then the near one
                         gl.Enable(EnableCap.CullFace);
                         gl.FrontFace(FrontFaceDirection.Ccw);
@@ -536,7 +541,7 @@ public sealed partial class Renderer : IDisposable
                         calls += Draw(i, to);
                 }
                 if (!hair)
-                    calls += DrawWater(sheets, world, camera);
+                    calls += painted = DrawWater(sheets, world, camera);
             }
             gl.Disable(EnableCap.PolygonOffsetFill);
             gl.DepthMask(true);

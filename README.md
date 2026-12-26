@@ -8,7 +8,7 @@ An unofficial editor and modding kit for **Exanima** (Bare Mettle Entertainment)
 
 ## Download
 
-Open **Releases** and take **`ExanimaCreationKit-0.9.79.zip`**. Unpack it into any folder except the game's and run `ExanimaCreationKit.exe`. Nothing has to be installed.
+Open **Releases** and take **`ExanimaCreationKit-0.9.81.zip`**. Unpack it into any folder except the game's and run `ExanimaCreationKit.exe`. Nothing has to be installed.
 
 The program is not signed, so Windows may ask whether you trust it: *More info* → *Run anyway*.
 
@@ -33,7 +33,7 @@ You need 64-bit Windows, the .NET SDK 8 or newer, and the C++ tools of Visual St
 
 A few files are missing from the sources because their licences do not allow handing them out as separate files. The editor builds without them, but water is silent and there are ten close-combat moves instead of twelve. Details: [THIRD_PARTY.md](THIRD_PARTY.md).
 
-How it is made: [architecture](docs/ARCHITECTURE.md), [file formats of the game](docs/RESEARCH.md), [level format](docs/LEVEL_FORMATS.md), [plugins](docs/PLUGINS.md) (in Russian).
+How it is made: [architecture](docs/ARCHITECTURE.md), [file formats of the game](docs/RESEARCH.md), [level format](docs/LEVEL_FORMATS.md) (in Russian), [plugins](docs/PLUGINS.md).
 
 ## Rights
 

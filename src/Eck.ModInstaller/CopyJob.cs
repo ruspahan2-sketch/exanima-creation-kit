@@ -73,7 +73,7 @@ public sealed class CopyJob
         {
             Log.Error("mod", $"{_what} {_copy}", ex);
             if (_what == "--apply")
-                Say(ex.Message);
+                Say(SafeFiles.Explain(ex));
             return 1;
         }
     }
@@ -93,7 +93,7 @@ public sealed class CopyJob
         catch (Exception ex) when (Expected(ex))
         {
             Log.Error("mod", "Моды не применились", ex);
-            Say($"Моды не применились, игра осталась прежней. {ex.Message}");
+            Say($"Моды не применились, игра осталась прежней. {SafeFiles.Explain(ex)}");
             code = 1;
         }
         _wanted?.Dispose();

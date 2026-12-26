@@ -290,7 +290,7 @@ public sealed class ModShelfTests
         Assert.Equal(["eck-net 1", "content 00000012", "menu 27960 4", "shots 2 50", "only 127.0.0.1"], lines.Take(5));
         Assert.DoesNotContain(lines, l => l.StartsWith("host") || l.StartsWith("join"));
         Assert.Contains("say came % теперь с вами", lines);
-        Assert.Contains("en say lost The host is gone: you go on alone", lines);
+        Assert.Contains("en say lost The host is gone: you play on alone", lines);
         Assert.DoesNotContain(Encoding.GetEncoding(1251).GetString(plain).Split('\n'), l => l.StartsWith("only"));
         // the editor's start of the whole game has both items of the menu too; one that goes straight into a level has neither, one together its own file only
         Assert.Null(TogetherFile.With(null, null, 5));

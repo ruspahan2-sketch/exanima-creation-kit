@@ -136,7 +136,11 @@ public sealed class ModManifest
     public List<ModRequirement>? Requires { get; set; }
 
     [System.Text.Json.Serialization.JsonIgnore]
-    public string Title => string.IsNullOrWhiteSpace(Version) ? $"«{Name}»" : $"«{Name}» {Version}";
+    public string Title => string.IsNullOrWhiteSpace(Version) ? $"«{Called}»" : $"«{Called}» {Version}";
+
+    /// <summary>What it is called on the screen: by its English name there when the kit speaks English and its author has given one.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string Called => Language.Tongue.English && !string.IsNullOrWhiteSpace(NameEn) ? NameEn : Name;
 
     /// <summary>One line per change, for people.</summary>
     [System.Text.Json.Serialization.JsonIgnore]

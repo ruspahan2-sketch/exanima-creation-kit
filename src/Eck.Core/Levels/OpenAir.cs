@@ -21,13 +21,21 @@ public readonly record struct OpenAir(Vector4 Eye, Vector4 Sun, Vector4 Away, Ve
     /// <summary>So near the edge of the ground a wave may let one see past its last cell, cm.</summary>
     public const float Rim = 600;
 
+    /// <summary>The first number of <c>eckEye</c>'s kind when the eye is in the water: the haze is the water itself then.</summary>
+    public const float Wet = 2;
+    /// <summary>So far it goes till 1/e of a thing is left in the water, cm; the water about the eye that takes nothing yet; it does not thin out upwards (0 cannot be: it is divided by).</summary>
+    public const float WaterSight = 1300, WaterClear = 60, WaterThin = 1e-7f;
+    /// <summary>So much of what a sea sends back is its colour looking down in it, and looking up.</summary>
+    public const float Down = 0.6f, Upwards = 2.6f;
+
     /// <summary>The names the shaders know the numbers by, in their order.</summary>
     public const string Names = "eckEye, eckSun, eckAway, eckTowards, eckShine, eckEnds, eckLight, eckAbove, eckMore";
 
-    /// <summary>What <c>Air.glsl</c>, <c>Sky.glsl</c> and <c>Deep.glsl</c> say.</summary>
+    /// <summary>What <c>Air.glsl</c>, <c>Sky.glsl</c>, <c>Deep.glsl</c> and <c>Hair.glsl</c> say.</summary>
     public static string HazeText { get; } = Text("Air.glsl");
     public static string SkyText { get; } = Text("Sky.glsl");
     public static string DeepText { get; } = Text("Deep.glsl");
+    public static string HairText { get; } = Text("Hair.glsl");
 
     private static string Text(string name) => System.Text.Encoding.UTF8.GetString(WaterMap.Resource(name)).Replace("\r\n", "\n");
 
@@ -48,6 +56,22 @@ public readonly record struct OpenAir(Vector4 Eye, Vector4 Sun, Vector4 Away, Ve
         return new OpenAir(new Vector4(eye, on ? 1 : 0), new Vector4(sky.Direction, sea), new Vector4(sky.FogAway * AsLight, LeftAtItsEnd / MathF.Max(1500, far)), new Vector4(sky.FogTowards * AsLight, 1 / Thick),
             new Vector4(shine, sea > -1e8f ? sea : 0), new Vector4(MathF.Min(Clear, far * 0.1f), 1e8f, 2e8f, (float)(seconds % 100000)), new Vector4(sky.Sun, night), new Vector4(sky.Above + sky.Base * 0.15f, clouds),
             new Vector4(weather.Wind, 1, MathF.Max(land.X - Rim, 0), MathF.Max(land.Y - Rim, 0)));
+    }
+
+    /// <summary>The eye may be in the water itself (0.9.81): there is no other haze then but that. As <c>InWater</c> of eck_air.c.</summary>
+    /// <param name="over">The sheet of water over the eye (<see cref="WaterMap.SheetAt"/>).</param>
+    public OpenAir InWater((float Sheet, float Bottom, bool Sea)? over)
+    {
+        if (Eye.W < 0.5f || over is not { } water || Eye.Y >= water.Sheet || Eye.Y < water.Bottom - 40)
+            return this;
+        static float Mean(Vector4 c) => (c.X + c.Y + c.Z) / 3;
+        float all = Mean(Above) * 0.55f + Mean(Away) * 0.35f + Mean(Light) * 0.02f;
+        var own = (water.Sea ? new Vector3(0.030f, 0.135f, 0.175f) : new Vector3(0.070f, 0.105f, 0.075f)) * all;
+        return this with
+        {
+            Eye = Eye with { W = Wet }, Sun = Sun with { W = NoSea }, Away = new Vector4(own * Down, 1 / WaterSight), Towards = new Vector4(own * Upwards, WaterThin),
+            Shine = new Vector4(new Vector3(0.10f, 0.16f, 0.15f) * all, water.Sheet), Ends = Ends with { X = WaterClear },
+        };
     }
 
     /// <summary>How much of a thing at a place is left (<c>eckLeft</c>).</summary>

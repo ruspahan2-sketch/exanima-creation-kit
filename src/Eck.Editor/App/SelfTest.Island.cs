@@ -98,7 +98,12 @@ public sealed partial class SelfTest
             return still + FormattableString.Invariant($", в движении кадр за {whole.Skip(5).Average():0.0} мс, дольше всего {whole.Skip(5).Max():0}, из них своя работа {own.Skip(5).Average():0.0} и {own.Skip(5).Max():0}");
         }
         var takes = new List<string>();
-        // ECK_ISLAND_LOOK="x,y,z,x,y,z[,fov];…": pictures from there to there, x,y,z,degrees — of who stands there, by the game's own camera; for the kit's developers, and nothing else
+        // ECK_ISLAND_LOOK="x,y,z,x,y,z[,fov];…": pictures from there to there, x,y,z,degrees — of who stands there, by the game's own camera; «sea» — the checks of the sea alone; for the kit's developers, and nothing else
+        if (Environment.GetEnvironmentVariable("ECK_ISLAND_LOOK") == "sea")
+        {
+            await SeaChecks((from, to, fov) => Look(from, to, fov), Ready);
+            return;
+        }
         var looks = (Environment.GetEnvironmentVariable("ECK_ISLAND_LOOK") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries).Select(t => t.Split(',').Select(v => float.Parse(v, CultureInfo.InvariantCulture)).ToArray()).ToList();
         for (int k = 0; k < looks.Count; k++)
         {
@@ -148,6 +153,8 @@ public sealed partial class SelfTest
         Note("кадр острова в редакторе", string.Join("; ", takes));
         // (0.9.75: 94-762 ms; the limit leaves room for a game that runs beside the check)
         Check("остров в редакторе поворачивается без рывков", quick.Max() < 150, FormattableString.Invariant($"кадр вместе с работой карты: {string.Join(", ", quick.Select(q => q.ToString("0")))} мс"));
+
+        await SeaChecks((from, to, fov) => Look(from, to, fov), Ready);
 
         // the water moves by itself; behind another program the view draws it four times a second, and leaves the card to that one
         int beats = 0;

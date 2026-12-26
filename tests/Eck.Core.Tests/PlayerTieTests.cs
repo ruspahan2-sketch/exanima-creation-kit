@@ -141,7 +141,7 @@ public class PlayerTieTests
         var copy = ModInstaller.Install(game, [first, second], t.Sub("Copy")).Directory;
         var file = Encoding.ASCII.GetString(File.ReadAllBytes(Path.Combine(copy, PlayFile.FileName)));
         // (the views are there for whoever puts their mod beside these; no Russian letters in this copy, and no word of the keys of the kit's test copy)
-        Assert.StartsWith("eck-play 1\nbody 0\nbars 1 72\nhud 1\ntalk 0\nviews 71 0\nsay view0 The game's view", file);
+        Assert.StartsWith("eck-play 1\nbody 0\nbars 1 72\nhud 1\ntalk 0\nviews 71 0\nsay view0 Game view", file);
         Assert.Contains("\nrace 1 Human\n", file);
         Assert.DoesNotContain("say hint", file);
         Assert.DoesNotContain("en say ", file);

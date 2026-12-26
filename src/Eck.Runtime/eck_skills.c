@@ -132,15 +132,15 @@ static const struct { const wchar_t *russian; const char *english; } Words[SAYS]
     {L"Приёмы", "Moves"},
     {L"Не изучен. Щелчок: изучать.", "Not learned. Click to study it."},
     {L"Не изучен. Щелчок: изучать его, а «%s» оставить на потом.", "Not learned. Click to study it and leave \"%s\" for later."},
-    {L"%d%% изучено. Щелчок: продолжить.", "%d%% learned. Click to go on with it."},
-    {L"%d%% изучено. Щелчок: продолжить, а «%s» оставить на потом.", "%d%% learned. Click to go on with it and leave \"%s\" for later."},
-    {L"Изучается: %d%%", "Being learned: %d%%"},
-    {L"Включён. Щелчок: отложить.", "On. Click to put it aside."},
-    {L"Отложен. Щелчок: включить.", "Put aside. Click to turn it on."},
-    {L"Отложен. Щелчок: включить вместо «%s».", "Put aside. Click to use it instead of \"%s\"."},
+    {L"%d%% изучено. Щелчок: продолжить.", "%d%% learned. Click to continue."},
+    {L"%d%% изучено. Щелчок: продолжить, а «%s» оставить на потом.", "%d%% learned. Click to continue and leave \"%s\" for later."},
+    {L"Изучается: %d%%", "Learning: %d%%"},
+    {L"Включён. Щелчок: отложить.", "On. Click to turn it off."},
+    {L"Отложен. Щелчок: включить.", "Off. Click to turn it on."},
+    {L"Отложен. Щелчок: включить вместо «%s».", "Off. Click to use it instead of \"%s\"."},
     {L"Сейчас ничего не изучается. Щёлкните серый приём, чтобы начать.", "Nothing is being studied now. Click a grey move to begin."},
     {L"Изучен приём «%s».", "You have learned the move \"%s\"."},
-    {L"Изучен приём «%s». Сейчас включён «%s»: выбрать можно в навыках.", "You have learned the move \"%s\". \"%s\" is the one you use now: choose among the skills."},
+    {L"Изучен приём «%s». Сейчас включён «%s»: выбрать можно в навыках.", "You have learned the move \"%s\". \"%s\" is in use now: choose between them in the skills window."},
 };
 C_ASSERT(sizeof L"ё" == 2 * sizeof(wchar_t));      /* (the sources are UTF-8: build.bat says so to the compiler) */
 static char g_say[SAYS][160];

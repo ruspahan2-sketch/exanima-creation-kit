@@ -3,18 +3,19 @@
 // (Renderer.Air.cs). GLSL 1.50 and ES 3.00, colours linear, lengths centimetres.
 //
 // Whoever takes it in gives these numbers (vec4 each):
-//   eckEye      where it is seen from; w — 1: the haze is on
+//   eckEye      where it is seen from; w — 1: the haze is on; 2: the eye is in the water, and the haze is the water itself
 //   eckSun      the way to the sun or the moon; w — how high the sea stands (below -1e8: there is none)
 //   eckAway     the colour of the haze away from the sun; w — how thick it is
 //   eckTowards  the same towards it; w — 1 / the height in which it thins out by e
-//   eckShine    what the haze round the sun shines with; w — the height it lies on
+//   eckShine    what the haze round the sun shines with; w — the height it lies on (in the water: how high its sheet lies)
 //   eckEnds     so near there is none; from where to where the last of a thing goes; w — a clock, seconds
 //   eckLight    the light of the sun or the moon; w — 1: it is night
 //   eckAbove    the colour overhead; w — clouds, 0…1
 //   eckMore     x — wind, y — 1: there is a sky at all; zw — the level has ground of its own, or water over it, so far from its middle, across and behind (less a cell; 0 — it has none)
 
 vec3 eckAir(vec3 way) {
-    float side = dot(way, eckSun.xyz);
+    // (in the water it is lighter upwards, wherever the sun stands)
+    float side = eckEye.w > 1.5 ? way.y : dot(way, eckSun.xyz);
     return mix(eckAway.rgb, eckTowards.rgb, side * 0.5 + 0.5) + eckShine.rgb * pow(max(side, 0.0), 10.0);
 }
 
@@ -30,4 +31,11 @@ float eckSkyLeft(vec3 way) {
     return way.y < 0.0004 ? 0.0 : exp(-max(exp(-max((eckEye.y - eckShine.w) * eckTowards.w, -0.5)) / (eckTowards.w * way.y) - eckEnds.x, 0.0) * eckAway.w);
 }
 
-vec3 eckThrough(vec3 colour, vec3 at) { return mix(eckAir(normalize(at - eckEye.xyz)), colour, eckLeft(at)); }
+// the light that goes through the water down to a thing in it, and from there to the eye: red goes first
+vec3 eckDim(vec3 at) { return exp(-(distance(at, eckEye.xyz) + max(eckShine.w - at.y, 0.0)) * vec3(0.0024, 0.0006, 0.0005)); }
+
+vec3 eckThrough(vec3 colour, vec3 at) {
+    if (eckEye.w > 1.5)
+        colour *= eckDim(at);
+    return mix(eckAir(normalize(at - eckEye.xyz)), colour, eckLeft(at));
+}

@@ -391,7 +391,8 @@ public static class ModBuilder
     public static string Readme(ModManifest m)
     {
         var sb = new StringBuilder();
-        sb.AppendLine($"Мод для Exanima {m.Title}" + (m.Author.Length > 0 ? $", автор {m.Author}" : ""));
+        string version = string.IsNullOrWhiteSpace(m.Version) ? "" : " " + m.Version;
+        sb.AppendLine($"Мод для Exanima «{m.Name}»{version}" + (m.Author.Length > 0 ? $", автор {m.Author}" : ""));
         if (m.Description.Length > 0)
             sb.AppendLine().AppendLine(m.Description);
         sb.AppendLine().AppendLine("Что меняет:");
@@ -413,7 +414,7 @@ public static class ModBuilder
 
             В файле мода нет файлов игры: только разница с ними, её применяют к вашей собственной игре.
             """);
-        sb.AppendLine().AppendLine($"Exanima mod {m.Title}" + (m.Author.Length > 0 ? $" by {m.Author}" : "") + ".");
+        sb.AppendLine().AppendLine($"Exanima mod “{(string.IsNullOrWhiteSpace(m.NameEn) ? m.Name : m.NameEn)}”{version}" + (m.Author.Length > 0 ? $" by {m.Author}" : "") + ".");
         sb.AppendLine("""
             Install: open this file with "Exanima Mod Installer" (ExanimaModInstaller.exe; dropping the file on it works).
             It finds the game, checks the mod against your game version and builds a SEPARATE copy of the game with the

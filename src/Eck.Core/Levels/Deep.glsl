@@ -21,6 +21,19 @@ float eckRough(vec3 at, float foam) {
     return mix(mix(0.052, 0.62, smoothstep(0.0, 0.6, clamp(log2(max(foot, 1.0) / 4.0) / 3.4, 0.0, 1.0))), 0.68, foam);
 }
 
+// The surface from below, the eye in the water: more or less straight up one sees out of it, bent and swaying, farther aside it throws back what is under it
+vec3 eckUnder(vec3 at, vec3 n, vec3 way, float foam) {
+    n = n.y < 0.0 ? -n : n;
+    vec3 out_ = refract(way, -n, 1.333), back = reflect(way, -n), seen = eckAir(vec3(back.x, -abs(back.y), back.z));
+    if (dot(out_, out_) > 0.25) {
+        // (what stands over the water has its haze already; where nothing does there is the sky)
+        ivec2 to = ivec2(gl_FragCoord.xy);
+        vec3 over = texelFetch(eckDeepTex, to, 0).r < 0.99999 ? texelFetch(eckBackTex, to, 0).rgb : eckSky(out_);
+        seen = mix(seen, over * eckDim(at), 0.98 - 0.98 * pow(1.0 - clamp(out_.y, 0.0, 1.0), 5.0));
+    }
+    return mix(eckAir(way), mix(seen, eckAir(vec3(0.0, 1.0, 0.0)) * 1.5, foam * 0.7), eckLeft(at));
+}
+
 // raw: foam, the light that plays on the bottom, damp sand, whether there is water; more: how deep it is (the root of it / 400 cm), 1 — a sea, 0 — a pool; light: all that falls on it; shine: the lamps and the sun
 // in it; room: what is mirrored where there is no sky; p — which of the pictures
 vec4 eckWater(vec3 at, vec3 n, vec4 raw, vec2 more, vec3 light, vec3 shine, vec3 room, int p) {
@@ -30,6 +43,8 @@ vec4 eckWater(vec3 at, vec3 n, vec4 raw, vec2 more, vec3 light, vec3 shine, vec3
     float high_ = max(1.0, (eckFrom.y - at.y) / 3000.0), coarse = smoothstep(2500.0 * high_, 8000.0 * high_, away), damp = raw.b * (1.0 - coarse);
     there = mix(there, smoothstep(0.35, 0.65, there), coarse);
     vec3 behind = texelFetch(eckBackTex, ivec2(gl_FragCoord.xy), 0).rgb;
+    if (eckEye.w > 1.5 && toIt.y > 0.0)
+        return vec4(mix(behind, eckUnder(at, n, way, foam), there), 1.0);
     if (there < 0.004)
         return vec4(behind * (1.0 - damp), 1.0);
     // what lies there, straight behind; then where the ray goes that the waves have bent

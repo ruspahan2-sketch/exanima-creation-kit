@@ -39,7 +39,7 @@ public sealed class ShelfMod
     /// <summary>The name the module knows the wish by.</summary>
     public string? Feature { get; set; }
 
-    public string Shown => string.IsNullOrWhiteSpace(Version) ? $"«{Title}»" : $"«{Title}» {Version}";
+    public string Shown => $"«{(Language.Tongue.English && TitleEn.Length > 0 ? TitleEn : Title)}»" + (string.IsNullOrWhiteSpace(Version) ? "" : " " + Version);
 }
 
 /// <summary>A copy that is about to be built anew: the game it is made of, the mods the player wants and what they do together.</summary>
@@ -141,6 +141,7 @@ public sealed class ModShelf
     {
         var dir = Path.Combine(copy, Folder);
         Directory.CreateDirectory(dir);
+        SafeFiles.Unmark(Path.Combine(dir, FileName));
         SafeFiles.Patiently(() => SafeFiles.WriteAllText(Path.Combine(dir, FileName), Text()));
     }
 
@@ -235,9 +236,9 @@ public sealed class ModShelf
             {
                 SafeFiles.Copy(helper, there);
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && File.Exists(there))
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                // (it is at work this moment: the one that is there does as well)
+                // (it is at work this moment: the one that is there does as well. Or a guard against viruses has not let it be written: the copy plays without it)
                 Log.Warn("mod", $"Программа сборки в копии не обновлена: {ex.Message}");
             }
         Helper = File.Exists(there) ? HelperName : null;
@@ -267,7 +268,10 @@ public sealed class ModShelf
         line.On = was.On;
         line.In = was.In && was.Sha256 == line.Sha256;
         if (!Same(was.File, line.File) && was.File != "-" && Path.Combine(dir, was.File) is var older && File.Exists(older))
-            File.Move(older, older + ".old", overwrite: true);
+        {
+            SafeFiles.Delete(older + ".old");
+            File.Move(older, older + ".old");
+        }
         return Mods[at] = line;
     }
 
@@ -438,8 +442,7 @@ public sealed class ModShelf
     {
         try
         {
-            if (Directory.Exists(dir))
-                SafeFiles.Patiently(() => Directory.Delete(dir, recursive: true));
+            SafeFiles.DeleteFolder(dir);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -494,7 +497,7 @@ public sealed class ModShelf
             // what stands in the copy is new, as far as it has come; before that it was the rest of the old
             if (File.ReadAllText(stage) == "in")
                 foreach (var f in TopFiles(dir))
-                    SafeFiles.Patiently(() => File.Delete(f));
+                    SafeFiles.Delete(f);
             foreach (var f in TopFiles(old).Where(f => Path.GetFileName(f) != Moving))
                 Move(f, Path.Combine(dir, Path.GetFileName(f)));
             File.Delete(stage);
@@ -512,6 +515,7 @@ public sealed class ModShelf
         static string Line(string s) => string.Join(' ', s.Split('\n', '\r').Select(x => x.Trim()).Where(x => x.Length > 0));
         var dir = Path.Combine(copy, Folder);
         Directory.CreateDirectory(dir);
+        SafeFiles.Unmark(Path.Combine(dir, NoteFile));
         SafeFiles.WriteAllText(Path.Combine(dir, NoteFile), Line(text) + "\n" + Line(Language.Tongue.HasRussian(text) ? Language.Tongue.Kit.Translate(text) : text) + "\n");
     }
 }

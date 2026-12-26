@@ -48,9 +48,7 @@ public static class ExePatching
             return why;
         foreach (var p in patches)
             p.Patched.CopyTo(exe, p.Offset);
-        var tmp = exePath + ".eck-tmp";
-        File.WriteAllBytes(tmp, exe);
-        IO.SafeFiles.Patiently(() => File.Move(tmp, exePath, overwrite: true));
+        IO.SafeFiles.WriteAllBytes(exePath, exe);
         Log.Info("playtest", $"Exanima.exe копии: сделано правок {patches.Count} ({string.Join("; ", patches.Select(p => p.What))})");
         return null;
     }

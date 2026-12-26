@@ -215,7 +215,7 @@ public sealed partial class MainWindow
                                            or ArgumentException)
             {
                 Log.Error("mod", "Мод не собран", ex);
-                state.Text = "Мод не собран: " + ex.Message;
+                state.Text = "Мод не собран: " + Eck.Core.IO.SafeFiles.Explain(ex);
                 state.Foreground = Ui.Bad;
                 BuildFinished(run, false, ex.Message);
             }

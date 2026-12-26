@@ -80,6 +80,8 @@ public sealed class ModCopyInfo
     public string? GameExeSha256 { get; set; }
     /// <summary>The kit's Russian words are in the copy: they stay when other mods are switched on.</summary>
     public bool Words { get; set; }
+    /// <summary>The copy has been begun and is not ready (0.9.81): its game may have no mods in it yet.</summary>
+    public bool Unfinished { get; set; }
     public List<ModCopyMod> Mods { get; set; } = new();
 }
 
@@ -637,6 +639,7 @@ public static class ModInstaller
             GameVersion = game.Install.Version.Label,
             GameExeSha256 = game.Install.Version.Sha256.ToLowerInvariant(),
             Words = plan.Words != null,
+            Unfinished = true,
             Mods = plan.Mods.Select(p => new ModCopyMod
             {
                 Id = p.Manifest.Id,
@@ -723,8 +726,11 @@ public static class ModInstaller
             },
             Progress: options.Progress), plan.Overrides);
         // the mods stay beside the game: they are switched in its menu
-        if (options.Shelf)
-            ModShelf.Fill(copy.Directory, plan, options.Helper, (int)Math.Ceiling(clock.Elapsed.TotalSeconds) + 6);
+        if (options.Shelf && ModShelf.Fill(copy.Directory, plan, options.Helper, (int)Math.Ceiling(clock.Elapsed.TotalSeconds) + 6) is { Helper: null } && options.Helper != null)
+            warnings.Add("Программа сборки не легла рядом с модами (так бывает из-за антивируса): моды, которые меняют файлы игры, включайте этим установщиком, а не в меню игры.");
+        info.Unfinished = false;
+        SafeFiles.Unmark(Path.Combine(copy.Directory, MarkerFile));
+        SafeFiles.WriteAllText(Path.Combine(copy.Directory, MarkerFile), JsonSerializer.Serialize(info, EckJson.Options));
         Log.Info("mod", $"Моды поставлены в копию {copy.Directory}: {(plan.Mods.Count > 0 ? string.Join(", ", plan.Mods.Select(m => m.Title)) : "ни одного")} " +
                         $"(ссылок {copy.Linked.Count}, копий {copy.Copied.Count}, пересобрано {copy.Rebuilt.Count})");
         return new ModInstallResult(copy.Directory, copy, info, warnings) { Fixed = mended };
@@ -738,7 +744,11 @@ public static class ModInstaller
             return null;
         try
         {
-            return JsonSerializer.Deserialize<ModCopyInfo>(File.ReadAllText(marker), EckJson.Options) ?? new ModCopyInfo();
+            var info = JsonSerializer.Deserialize<ModCopyInfo>(File.ReadAllText(marker), EckJson.Options) ?? new ModCopyInfo();
+            // (these kits wrote no word of a copy that had stopped halfway; the list of its mods was the last they wrote)
+            if (info.KitVersion is "0.9.78" or "0.9.79" or "0.9.80" && File.Exists(Path.Combine(directory, GameInstall.ExeName)) && !File.Exists(Path.Combine(directory, ModShelf.Folder, ModShelf.FileName)))
+                info.Unfinished = true;
+            return info;
         }
         catch (JsonException)
         {
@@ -757,6 +767,8 @@ public static class ModInstaller
     {
         if (!File.Exists(Path.Combine(directory, MarkerFile)) || !File.Exists(Path.Combine(directory, GameInstall.ExeName)))
             throw new InvalidOperationException("В этой папке нет копии игры с модами");
+        if (ReadCopy(directory) is { Unfinished: true })
+            throw new InvalidOperationException("Эта копия не доделана: её установка не дошла до конца. Поставьте моды в неё ещё раз.");
         var p = Process.Start(new ProcessStartInfo(Path.Combine(directory, GameInstall.ExeName))
                     { WorkingDirectory = directory, UseShellExecute = false })
                 ?? throw new InvalidOperationException("Не удалось запустить игру");
@@ -774,17 +786,21 @@ public static class ModInstaller
         var dir = SafeFiles.Normalize(directory);
         var info = ReadCopy(dir) ?? throw new InvalidOperationException("В этой папке нет копии игры с модами — удалять её нельзя");
         SafeFiles.EnsureWritable(dir);
+        if (GameCopy.Running(dir) != null)
+            throw new IOException("Игра из этой копии сейчас запущена. Закройте её и повторите.");
+        if (Environment.ProcessPath is { } self && SafeFiles.IsSameOrInside(self, dir))
+            throw new InvalidOperationException("Этот установщик запущен из самой копии. Удалите её установщиком из архива с модами.");
         foreach (var f in Directory.EnumerateFiles(dir).ToList())
         {
             if (string.Equals(Path.GetFileName(f), MarkerFile, StringComparison.OrdinalIgnoreCase))
                 continue;
             try
             {
-                File.Delete(f);
+                SafeFiles.Delete(f);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                throw new IOException($"Не удалось удалить {Path.GetFileName(f)} — файл занят. Закройте игру из этой копии и повторите.", ex);
+                throw new IOException($"Не удалось удалить {Path.GetFileName(f)}: его держит другая программа. Закройте её (это может быть игра из этой копии или антивирус) и повторите.", ex);
             }
         }
         var userdata = Path.Combine(dir, "Userdata");
@@ -797,16 +813,17 @@ public static class ModInstaller
             // the shelf too: the program and the list go, a file of a mod may be the only one the player has
             var shelf = Path.Combine(dir, ModShelf.Folder);
             foreach (var name in new[] { ModShelf.HelperName, ModShelf.FileName, ModShelf.NoteFile })
-                if (File.Exists(Path.Combine(shelf, name)))
-                    SafeFiles.Patiently(() => File.Delete(Path.Combine(shelf, name)));
+                SafeFiles.Delete(Path.Combine(shelf, name));
             if (Directory.Exists(shelf) && !Directory.EnumerateFileSystemEntries(shelf).Any())
                 Directory.Delete(shelf);
             info.Mods.Clear();
+            info.Unfinished = false;
+            SafeFiles.Unmark(Path.Combine(dir, MarkerFile));
             SafeFiles.WriteAllText(Path.Combine(dir, MarkerFile), JsonSerializer.Serialize(info, EckJson.Options));
             Log.Info("mod", $"Копия с модами удалена, сохранения оставлены: {userdata}");
             return $"Копия удалена. Сохранения остались в {userdata}.";
         }
-        Directory.Delete(dir, recursive: true);
+        SafeFiles.DeleteFolder(dir);
         Log.Info("mod", $"Копия с модами удалена целиком: {dir}");
         return "Копия удалена целиком.";
     }
