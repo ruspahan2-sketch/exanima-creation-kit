@@ -58,7 +58,8 @@ int PeopleNear(BYTE *who, float far_, BYTE **out, int most);
 BYTE *PersonOf(BYTE *scene, BYTE *record);
 BYTE *PersonById(BYTE *scene, DWORD id);
 void StepFrom(BYTE *who, BYTE *on, int op, const float *n, const char *text);
-int StandBeside(BYTE *who, const float there[3], float far_);
+int StandBeside(BYTE *who, const float there[3], float far_, int first);
+int BodyAt(const BYTE *body, const float at[3]);        /* 1 — whoever stands at this place stands in this body */
 int GamePlaces(void);
 void Swish(BYTE *who, const float at[3]);
 void StruckDown(BYTE *him, const float at[3]);     /* the sound of the blow that fells him, and his voice */
@@ -123,6 +124,8 @@ int NetPosture(BYTE *who);
 int NetGuest(void);         /* 1 — the creatures and the events are the host's */
 void NetTime(int keys, int slow, int ms);   /* the pace of the time is one for all who play together: told to the others (as TimeTold takes it) */
 void ThingMoved(BYTE *body);        /* eck_things.c: the same for a thing that has no owner */
+int NetSilent(const BYTE *who);              /* for so many seconds nothing has come of another player who stands here */
+int NetSilentWords(const BYTE *who, char *out, int size);
 const char *NetNameOf(const BYTE *who);     /* another player's name, when this is his body here; else NULL */
 int NetWaits(char *out, int size);                      /* eck_net.c: 1 - the world stands till the others are in the level too, and the words of it */
 int FallenWords(BYTE *who, char *out, int size);    /* what stands over a player who lies there (eck_fallen.c); 0 - nothing */
@@ -169,6 +172,7 @@ BYTE *NearBlock(SIZE_T size);
 void *Detour(DWORD rva, int bytes, void *ours);     /* ours in the place of a function; what it gives calls the game's own */
 #define MOST_DETOURS 256
 int Detours(void);                                       /* so many of them there are */
+#define COMES_UP 900000         /* so long the parts wait for a game that comes up, ms */
 int QueuesReady(void);
 /* 1 — every place is as it should be; else the log says which is not, and what is off */
 int PlacesRight(const BYTE *image, const Site *places, int count, const char *what);

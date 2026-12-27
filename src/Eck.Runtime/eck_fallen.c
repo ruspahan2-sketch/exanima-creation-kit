@@ -36,6 +36,7 @@
 #define SENSELESS 0xA00
 #define COMES_ROUND 0x1044      /* the moment he comes to himself */
 #define QUICK 5500              /* one a friend has raised is so much farther on the way to his strength: the game gives it eight seconds */
+#define STRENGTH 8000
 #define FEET 0xADC
 #define HIPS 0x2C4
 #define FLESH 0x1A000000        /* +0xC of an object: a character */
@@ -158,8 +159,16 @@ int FallenBegin(BYTE *image)
     return g_able;
 }
 
-void FallenLevel(void)
+/* before the first step of a level */
+void FallenLevel(BYTE *me, DWORD now)
 {
+    /* Whoever came to himself a moment before he left goes on getting up where he comes in: his body gives way at the first step, and at the entrance that may be a stair. (SEEN: one who was taken along sank through the
+       stairs of exanima01 before he had been put beside his friends.) The game has set him on his feet already: he keeps on them */
+    if (g_able && me && !(U32AT(me, STATE) & IS_DOWN) && (int)(U32AT(me, COMES_ROUND) - (now - STRENGTH)) > 0)
+    {
+        U32AT(me, COMES_ROUND) = now - STRENGTH;
+        Log("fallen he comes in on his feet");
+    }
     memset(g_does, 0, sizeof g_does);
     memset(g_down, 0, sizeof g_down);
     g_stood = 0;
@@ -459,7 +468,7 @@ static void Falls(BYTE *me, DWORD now)
     static DWORD fell, last, out;
     static int down, saved, helped, said, asked;
     float most = F32AT(me, 0x103C);
-    int i, able = 0, beside = -1, busy = 0;
+    int i, able = 0, beside = -1, busy = 0, along = NetGoes();
     if (!(U32AT(me, STATE) & IS_DOWN))
     {
         if (down && (saved || helped >= HELPS) && F32AT(me, 0xD5C) < most * 0.3f)
@@ -471,7 +480,7 @@ static void Falls(BYTE *me, DWORD now)
                 F32AT(me, 0xD58) = to;
             Log("net rises %s", helped >= HELPS ? "with a friend" : "alone");
         }
-        if (down && helped >= HELPS && U32AT(me, STATE) == 0x200 && now - U32AT(me, COMES_ROUND) < QUICK)
+        if (down && (helped >= HELPS || along) && U32AT(me, STATE) == 0x200 && now - U32AT(me, COMES_ROUND) < QUICK)
             U32AT(me, COMES_ROUND) = now - QUICK;
         down = saved = helped = said = asked = 0;
         g_raised = 0;
@@ -517,12 +526,13 @@ static void Falls(BYTE *me, DWORD now)
     g_raised = min(1.0f, (float)helped / HELPS);
     if (U32AT(me, STATE) == SENSELESS)
     {
-        int rises = helped >= HELPS || (!busy && now - fell >= (DWORD)(!saved ? LIES : able ? WAITS : LIES));
+        /* (the others go to another level: nobody is left behind, and nobody waits there till he has come to himself) */
+        int rises = helped >= HELPS || along || (!busy && now - fell >= (DWORD)(!saved ? LIES : able ? WAITS : LIES));
         if (rises && !asked)
         {
             asked = 1;
             out = now - OUTSIDE;
-            if (helped < HELPS && AlarmCarries(me))
+            if (helped < HELPS && !along && AlarmCarries(me))
             {
                 out = now;
                 g_stood = 0;
@@ -652,7 +662,7 @@ static void Depths(BYTE *me, BYTE *scene, DWORD now)
             at[1] -= 95;
         }
     }
-    if (best < 0 || !StandBeside(me, at, 150))
+    if (best < 0 || !StandBeside(me, at, 150, max(WireMe(), 0) * 3))
         StandThere(me, g_stood ? g_safe[g_stood - 1] : at);
     ((QueueFn)GAME(0x1A890))(GAME(MAIN_QUEUE), Sees, NULL);
     NetSay("chasm", "");

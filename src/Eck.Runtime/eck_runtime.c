@@ -165,10 +165,12 @@ int PlacesRight(const BYTE *image, const Site *places, int count, const char *wh
     return ok;
 }
 
+/* The game makes its queues as it comes up. (Till 0.9.84 half a minute was waited. SEEN beside a program that took the whole processor: it took longer, and the part whose turn it was, the Russian words, was off till the
+   next start. It may as well have been the network. The thread that waits is the module's own, and nothing else is kept waiting by it) */
 int QueuesReady(void)
 {
-    int i;
-    for (i = 0; i < 300 && (!PTRAT(GAME(MAIN_QUEUE), QUEUE_LOCK) || !PTRAT(GAME(SIM_QUEUE), QUEUE_LOCK)); i++)
+    ULONGLONG since = GetTickCount64();
+    while ((!PTRAT(GAME(MAIN_QUEUE), QUEUE_LOCK) || !PTRAT(GAME(SIM_QUEUE), QUEUE_LOCK)) && GetTickCount64() - since < COMES_UP)
         Sleep(100);
     return PTRAT(GAME(MAIN_QUEUE), QUEUE_LOCK) && PTRAT(GAME(SIM_QUEUE), QUEUE_LOCK);
 }

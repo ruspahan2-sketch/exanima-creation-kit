@@ -60,6 +60,8 @@ static int Near(const BYTE *mind)
     return x * x + y * y + z * z < *(const float *)GAME(0x2B3A20);
 }
 
+int AwakeNear(const BYTE *mind) { return Near(mind); }
+
 static int Woken(BYTE *mind, int now)
 {
     unsigned k = (unsigned)((ULONG_PTR)mind >> 4) * 2654435761u >> 20, n;
@@ -259,22 +261,34 @@ static void Cloths(BYTE *world, int all)
 
 /* ------------------------------------------------------------------ what this computer can do */
 
-/* the thread of the world has 12 milliseconds for a step. When it is busy nearly all the time, those who are farthest from everybody rest, one after another; with time to spare they come back */
-static void Burden(BYTE *scene)
+/* The thread of the world has 12 milliseconds for a step. When it is busy nearly all the time, those who are farthest from everybody rest, one after another; with time to spare they come back. The same when it is not
+   busy and does not keep the pace all the same, for the processor does something else meanwhile: a world that is more than four steps late lets the time go (+0x8C, when it began, moves on; FUN_10008bce0) */
+#define STEPPED 0x49B940        /* the world whose step this is */
+#define LETS 0.05f
+static void Burden(BYTE *scene, const BYTE *world)
 {
     static BYTE *all[1000];
     static ULONGLONG spent;
-    static DWORD last;
+    static const BYTE *of;
+    static DWORD last, began, rested;
+    static int late;
     DWORD now = GetTickCount();
     FILETIME made, ended, kernel, user;
     ULONGLONG t;
-    float load = 0, far_ = 0;
+    float load = 0, far_ = 0, lets = 0;
     int n, i;
     if (now - last < 2000 || !GetThreadTimes(GetCurrentThread(), &made, &ended, &kernel, &user))
         return;
     t = ((ULONGLONG)kernel.dwHighDateTime << 32 | kernel.dwLowDateTime) + ((ULONGLONG)user.dwHighDateTime << 32 | user.dwLowDateTime);
-    if (last && now - last < 4000)
+    if (last && now - last < 4000 && world)
+    {
         load = (float)(t - spent) / 10000 / (now - last);
+        if (of == world)
+            lets = (float)(int)(U32AT(world, 0x8C) - began) / (now - last);
+    }
+    late = lets > LETS ? late + 1 : 0;
+    of = world;
+    began = world ? U32AT(world, 0x8C) : 0;
     last = now;
     spent = t;
     g_count.awake = 0;
@@ -288,15 +302,16 @@ static void Burden(BYTE *scene)
             far_ = max(far_, Far(all[i]));
     }
     g_count.asked = n;
-    if (load > 0.92f && far_ > 4000)
+    if ((load > 0.92f || late > 1) && far_ > 4000)
     {
         g_reach = far_ * 0.9f;
-        Log("awake: the world takes %d %% of the time: beyond %d m they rest", (int)(load * 100), (int)(g_reach / 100));
+        rested = now;
+        Log("awake: the world takes %d %% of the time and lets %d %% of it go: beyond %d m they rest", (int)(load * 100), (int)(lets * 100), (int)(g_reach / 100));
     }
-    else if (load < 0.6f && g_reach < WHOLE_REACH)
+    else if (load < 0.6f && !late && now - rested > 20000 && g_reach < WHOLE_REACH)
         g_reach = g_reach > 50000 ? WHOLE_REACH : g_reach * 1.25f;
     if (NetTell())
-        Log("awake %d of %d, the world takes %d %% of the time, %d cloths sleep, reach %d m", g_count.awake, n, (int)(load * 100), g_slept_count, g_reach < WHOLE_REACH ? (int)(g_reach / 100) : -1);
+        Log("awake %d of %d, the world takes %d %% of the time, lets go %d %%, %d cloths sleep, reach %d m", g_count.awake, n, (int)(load * 100), (int)(lets * 100), g_slept_count, g_reach < WHOLE_REACH ? (int)(g_reach / 100) : -1);
 }
 
 /* ------------------------------------------------------------------ */
@@ -323,7 +338,7 @@ void AwakeStep(BYTE *scene, int together)
         /* (one who comes near has to have his clothes on before his part of the level is drawn: every step) */
         Cloths(world, 0);
         if (!NetGuest())
-            Burden(scene);
+            Burden(scene, PTRAT(GAME(STEPPED), 0));
     }
     __except (EXCEPTION_EXECUTE_HANDLER)
     {

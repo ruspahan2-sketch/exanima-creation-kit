@@ -52,8 +52,10 @@ void NetSay(const char *what, const char *name);        /* they are shown to the
 
 /* eck_fallen.c: whoever is struck down is raised, searched, dragged by his friends */
 int FallenBegin(BYTE *image);
-void FallenLevel(void);
-void FallenAlone(void);                                 /* the game together is over, the level goes on */
+void FallenLevel(BYTE *me, DWORD now);                   /* before the first step of a level */
+int NetGoes(void);                                      /* the others go to another level, and this player is to go with them */
+void NetLevelGoes(int last);                            /* the main thread, the world stands: the level is about to be taken apart; last — what was still to be done is done, there is nobody of it any more */
+void FallenAlone(void);                                 /* the game together is over, or the host is lost, and the level goes on */
 void FallenStep(BYTE *me, BYTE *scene, DWORD now);      /* before each step of the world */
 int FallenShot(BYTE *out);                              /* goes with every snapshot of this player: the bytes it took */
 int FallenHeard(int from, DWORD id, const BYTE *p, int size);
@@ -98,12 +100,14 @@ int AlarmShown(BYTE *who, int sleeps);                  /* in the step of a led 
 int AwakeBegin(BYTE *image);
 void AwakeLevel(void);
 void AwakeStep(BYTE *scene, int together);              /* before each step of the world */
+int AwakeNear(const BYTE *mind);                        /* the game's own answer: this player is near him */
 int AwakeTurns(const BYTE *who);                        /* 1 — he is about to come into the world or to leave it: a job of the main thread has his address */
 
 /* eck_things.c: the things of the level and its doors. Whoever touches a thing leads it; everybody else sees it where he has it */
 int ThingsBegin(BYTE *image);                           /* 1 — they go round; so do the stores */
 void ThingsLevel(BYTE *scene);                          /* another level, or none */
 void ThingsStep(DWORD now);                             /* before each step of the world */
+void ThingsSeen(void);                                  /* the main thread, each picture: what lies still is seen where it lies */
 void ThingsHeard(int from, int type, const BYTE *data, int size);
 int ThingsShot(int from, DWORD time, const BYTE *data, int size);   /* the bytes it took; 0 — it is not whole */
 void ThingsGone(int place);                             /* a player has gone, or is in another level */
@@ -120,12 +124,16 @@ DWORD StoreNumber(DWORD tag, DWORD number, const BYTE *data, DWORD size, DWORD f
 void StoresLevel(BYTE *scene);
 void StoresTell(int to, BYTE *scene, DWORD one);        /* all of the level to one who comes; without a level: what this character holds; 0 — what this player does */
 void StoresHeard(int from, const BYTE *data, int size);
+void StoresTook(int of, DWORD id, DWORD number, DWORD marks);     /* this player has taken it: of — 0: up from the floor, id — its number in the level */
+void StoresBoth(int from, WORD id);                     /* another has taken up a thing of the level that is not here any more */
 LONG StoresUnseen(BYTE *who);                           /* the windows that show him are shut, in the main thread; StoresNotSeen — it is done */
 int StoresNotSeen(LONG asked);
 int StoresSearches(void);                               /* the place of the player whose things this one looks through where he lies; -1 — nobody's */
 void LaterBegin(void);
 void LaterWatch(void);
+void LaterAll(void);                                    /* the main thread, when the level goes: all of them now */
 void Later(JobFn fn, void *data);                       /* a job for the main thread */
 int WorkerDresses(void);                                 /* 1 — the level's own people are still being made, one after another */
+int WorkerFree(void);                                    /* main thread: 1 — the thread that dresses has nothing to do */
 int WorkerIdle(void);                                    /* main thread: 1 — the records of things may be written, things and characters made */
 int LeavesNow(void);                                     /* 1 — an object may leave the scene */

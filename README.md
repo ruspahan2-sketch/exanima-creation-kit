@@ -8,7 +8,7 @@ An unofficial editor and modding kit for **Exanima** (Bare Mettle Entertainment)
 
 ## Download
 
-Open **Releases** and take **`ExanimaCreationKit-0.9.83.zip`**. Unpack it into any folder except the game's and run `ExanimaCreationKit.exe`. Nothing has to be installed.
+Open **Releases** and take **`ExanimaCreationKit-0.9.84.zip`**. Unpack it into any folder except the game's and run `ExanimaCreationKit.exe`. Nothing has to be installed.
 
 The program is not signed, so Windows may ask whether you trust it: *More info* → *Run anyway*.
 
@@ -22,7 +22,7 @@ The editor speaks Russian and English: the button **EN / РУС** at the top rig
 - **Items**: numbers, looks, your own models (GLB, glTF, OBJ, FBX).
 - **Abilities and moves** made of blocks, and your own movements from Blender.
 - **F5** starts the game right in the scene you have open.
-- **Build a game**: everything in the project becomes a separate copy of the game with its own saves and a main menu that has "Mods" and "Network game".
+- **Build a game**: everything in the project becomes a separate copy of the game with its own saves and a main menu that has "Mods" and "Multiplayer".
 - **Play together**: up to four players in one level.
 
 A short guide is in [docs/GUIDE.md](docs/GUIDE.md). The full manual, [docs/USER_GUIDE.md](docs/USER_GUIDE.md), and the other documents are in Russian.

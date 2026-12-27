@@ -33,6 +33,7 @@ void WireSeekEnd(void);
 int WireAddresses(char list[][24], int most);     /* those of this computer, a home network's and one between friends (Radmin VPN, Hamachi) first */
 #define MOST_ABOUT 6000
 int WireMe(void);                       /* this copy's place: 0 — the host; -1 — none yet */
+void WireHolds(int on);                 /* the thread of the world, as its work before a step begins and ends: till then its place stays, even if the connection goes */
 int WireHere(int place);
 const char *WireName(int place);
 int WireTrip(int place);                /* there and back, milliseconds */
@@ -41,3 +42,4 @@ void WireNote(void (*note)(int type, int from, const BYTE *data, int size));    
 Message *WireHear(void);                /* the next one, or NULL; the caller frees it (free) */
 void WireShot(const void *data, int size);
 int WireShotHear(int *from, BYTE *out, int most);
+void WireShotsOff(int from);            /* what waits of his is not heard any more (for whoever notes a message, in the thread of the wire) */

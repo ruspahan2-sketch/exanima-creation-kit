@@ -10,7 +10,7 @@ namespace Eck.Core.Projects;
 
 public static class KitInfo
 {
-    public const string Version = "0.9.83";
+    public const string Version = "0.9.84";
     public const string Name = "Exanima Creation Kit";
 }
 

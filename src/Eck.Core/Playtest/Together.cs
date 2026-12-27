@@ -106,7 +106,7 @@ public static class TogetherFile
     /// <summary>With the words the game says while it is played together.</summary>
     private static byte[] Encoded(StringBuilder t)
     {
-        t.Append("say came % теперь с вами\nsay gone % вышел из игры\nsay lost Связь с хозяином потеряна: дальше вы одни\nsay content У хозяина другой уровень или мод\n")
+        t.Append("say came % теперь с вами\nsay gone % вышел из игры\nsay lost Связь с хозяином потеряна. Играйте дальше: игра его ищет\nsay content У хозяина другой уровень или мод\n")
             .Append("say version У хозяина другая версия комплекта\nsay fell Вы без чувств. Друг поднимет вас, если немного постоит рядом\nsay away % идёт на другой уровень — вы вместе с ним\n")
             .Append("say alone Вы без чувств. Скоро придёте в себя\nsay down % без чувств. Постойте рядом, чтобы поднять\nsay helps % помогает вам встать\nsay lies без чувств: постойте рядом\n")
             .Append("say rises встанет через % с\nsay chasm Вы сорвались в пропасть. Хозяин игры отдал за вас часть здоровья\nsay price % срывается в пропасть: это стоит вам здоровья\nsay wait Ждём друзей: %\nen say wait Waiting for your friends: %\n")
@@ -114,9 +114,11 @@ public static class TogetherFile
             .Append("en say lies out cold: stand next to them\nen say rises up in % s\nen say chasm You fell into the depths. The host gave some health to bring you back\n")
             .Append("en say price % fell into the depths: it costs you some health\n")
             .Append("say nobody В игре по сети в чужое тело не вселиться: его ведёт хозяин\nen say nobody In a game together you cannot take over a body: the host leads it\n")
+            .Append("say silent не отвечает % с\nen say silent not responding for % s\nsay quiet % не отвечает. Подождите немного: связь может вернуться\nen say quiet % is not responding. Wait a little: the connection may come back\n")
             .Append("say carried Големы вынесли вас за границу запретной части\nen say carried The golems have carried you out of the forbidden part\n")
             .Append("say given % кладёт вещь вам в сумку\nsay taken % берёт у вас вещь\nen say given % puts something into your bag\nen say taken % takes something from you\n")
-            .Append("en say came % has joined you\nen say gone % has left the game\nen say lost The host is gone: you play on alone\nen say content The host has a different level or mod\n")
+            .Append("say first % берёт эту вещь раньше вас\nen say first % got to this thing first\n")
+            .Append("en say came % has joined you\nen say gone % has left the game\nen say lost The host is gone. Play on: the game keeps looking for them\nen say content The host has a different level or mod\n")
             .Append("en say version The host has a different version of the kit\nen say fell You are out cold. A friend can raise you by standing next to you for a moment\nen say away % is going to another level, and so are you\n");
         return GameText.Encode(t.ToString()) ?? throw new InvalidOperationException("eck_net.txt: знаков нет в шрифте игры");
     }

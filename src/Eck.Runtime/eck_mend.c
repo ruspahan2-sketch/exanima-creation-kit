@@ -77,6 +77,23 @@
  * his senses gives his sounds back, those of his feet and hands, and gets them again when he comes to himself (FUN_10014f070): here he is on his feet at once and has none, and every step he took on them ended in an
  * exception too (0xCD05D). Now he gets them here.
  *
+ * The light on a busy computer (0.9.84). The thread that finds how the light falls runs with the lowest priority there is (-15, FUN_1001f2360): only when nobody else wants the processor. Where another program
+ * takes all of it, or the game itself does on a weak computer, that thread does not come on at all, and whoever waits for it waits in vain. SEEN: two games beside a program that took ten cores; the way into
+ * another level waited for its three seconds, the level was taken apart, and the thread read what was no more (0x1F4D8F): the end of the host's game. Now it runs as fast as anybody while somebody waits for it -
+ * who leaves a level, who leaves the scene, and the game's own wait for it (FUN_1001f22d0) - and they wait longer than that before they give up.
+ *
+ * Who is asked for as the level goes (0.9.84). When the thread that dresses has come to rest, the row of what the main thread has to do is emptied once more, right before the level is taken apart (FUN_100180920) - and
+ * one of those jobs may ask for somebody. SEEN: the kit's own did, a guest's game asked for the host's body in the level they were leaving («made at 0 -1 0»), and the thread dressed him with what was no more (0x1ECB09).
+ * Now nobody of the kit's is asked for from then on (LevelGoes), and whom the game itself has asked for in that moment is waited for as well.
+ *
+ * What comes into the physics while a level is read (0.9.84). The thread of the steps takes whatever has been put into the scene into the physics, each 11 ms, also while the world stands (FUN_10008ba40, FUN_10007f8c0):
+ * the thing and all that hangs on it (FUN_100080510). It asks nobody whether the thing is still being put together: a list of what hangs on it is somewhere else as soon as it grows (FUN_100050170), and what is read
+ * where it was is nothing any more. That thread ends with such an exception, and the game with it. SEEN once in some fifteen ways between levels on a computer that was busy with something else. Now one that cannot be
+ * taken is left out: it has no body, and the log says which.
+ *
+ * Who leaves a game together (0.9.84). The world stands while a level is taken apart, for the menu that led there had stopped it. In a game together an open menu stops nothing: the thread of the steps went on in a level
+ * that was being taken apart. Now the world is told to stand before that, whoever leaves and wherever to.
+ *
  * What the game catches. An exception in its own code the game mostly catches and goes on, with a line that does not say where it was: the module's log has the place now, the first twelve of a run.
  */
 #define WIN32_LEAN_AND_MEAN
@@ -86,6 +103,7 @@
 #include <string.h>
 #include "eck_game.h"
 #include "eck_mend.h"
+#include "eck_net.h"
 #include "eck_open.h"
 
 #define LIBRARY_LOCK 0x49B7A0
@@ -288,6 +306,22 @@ static void LetPictureGo(BYTE **whose)
     *whose = NULL;
 }
 
+/* a thread of the game: +8 its handle, +0x2C the priority it is to have. While somebody waits for it it does not stand behind the threads of other programs */
+#define NO_LONGER 12000         /* so long anybody waits here at most: what does not end by then never will */
+static void Hurry(const BYTE *thread, int on)
+{
+    HANDLE its = thread ? (HANDLE)PTRAT(thread, 8) : NULL;
+    if (its)
+        SetThreadPriority(its, on ? THREAD_PRIORITY_HIGHEST : *(const int *)(thread + 0x2C));
+}
+
+static volatile DWORD g_hurried;
+void LightHurries(void)
+{
+    Hurry(PTRAT(GAME(LIGHT), 0), 1);
+    g_hurried = GetTickCount() | 1;
+}
+
 /* who leaves the scene waits in a ring of 256 (whom, whose he was, how), then in a list of the main thread; a part of an object knows whose it is */
 #define LEAVE_FROM 0x3D0
 #define LEAVE_TO 0x3D4
@@ -338,13 +372,20 @@ static void SceneStep(BYTE *scene, BYTE *all)
 {
     static int told;
     BYTE *light = PTRAT(GAME(LIGHT), 0);
+    if (g_hurried && GetTickCount() - g_hurried > 1000)
+    {
+        g_hurried = 0;
+        Hurry(light, 0);
+    }
     __try
     {
         if (light && *(volatile int *)(light + 0x48) > 0 && LightHas(scene, light))
         {
             DWORD began = GetTickCount();
-            while (*(volatile int *)(light + 0x48) > 0 && GetTickCount() - began < 3000)
+            Hurry(light, 1);
+            while (*(volatile int *)(light + 0x48) > 0 && GetTickCount() - began < NO_LONGER)
                 Sleep(1);
+            Hurry(light, 0);
             if (told++ < 12)
                 Log("mend who leaves waited for the light ms=%lu%s", GetTickCount() - began, *(volatile int *)(light + 0x48) > 0 ? " in vain" : "");
         }
@@ -385,17 +426,19 @@ static void Done(void)
 /* the level is about to go: in the main thread, the world stands still, the screen is black */
 static void Settle(void)
 {
-    BYTE *worker = PTRAT(GAME(WORKER), 0);
+    BYTE *worker = PTRAT(GAME(WORKER), 0), *light = PTRAT(GAME(LIGHT), 0);
     DWORD began = GetTickCount(), took;
     int waiting;
     if (!worker)
         return;
     waiting = (int)U32AT(worker, 0x50) - (int)U32AT(worker, 0x60);
     U32AT(worker, 0x50) = 0;
+    Hurry(light, 1);
+    Hurry(worker, 1);
     __try
     {
         /* (not for ever: what would not end is left as the game leaves it) */
-        while (Works(worker) && GetTickCount() - began < 3000)
+        while (Works(worker) && GetTickCount() - began < NO_LONGER)
         {
             Done();
             Sleep(1);
@@ -406,6 +449,8 @@ static void Settle(void)
     {
         Log("mend fault settle");
     }
+    Hurry(light, 0);
+    Hurry(worker, 0);
     took = GetTickCount() - began;
     if (took > 15 || waiting > 0)
         Log("mend level goes: %d not dressed yet, waited ms=%lu%s", max(waiting, 0), took, Works(worker) ? " in vain" : "");
@@ -425,11 +470,16 @@ static volatile LONG g_stood;
 static volatile DWORD g_steps;
 static int g_counts;
 
+static void LastJobs(void);
+
 static void ComesBy(void)
 {
     g_steps = GetCurrentThreadId();
     if (*(volatile LONG *)GAME(PAUSES) > 0)
+    {
+        LastJobs();
         InterlockedIncrement(&g_stood);
+    }
     ((void (*)(void))GAME(0x8BC60))();
 }
 
@@ -443,18 +493,28 @@ void WorldStands(void)
         Sleep(13);
         return;
     }
-    /* (not for ever: a thread that is not there does not come by) */
-    while (g_stood - was < 2 && GetTickCount() - began < 700)
+    /* (not for ever: a thread that is not there does not come by; on a busy computer it has taken half a second: SEEN) */
+    while (g_stood - was < 2 && GetTickCount() - began < (g_steps ? 3000u : 700u))
         Sleep(1);
     took = GetTickCount() - began;
     if (took > 40 && InterlockedIncrement(&said) <= 20)
         Log("mend the step of the world took ms=%lu%s", took, g_stood - was < 2 ? " in vain" : "");
 }
 
+/* where the main thread waits for the thread of the light, asking again and again (FUN_1001f22d0): what comes after the call */
+#define WAITS_FOR_LIGHT 0x1F22E7
+
 static VOID WINAPI GameSleeps(DWORD ms)
 {
     if (ms == 13)
         WorldStands();
+    else if (!ms && (BYTE *)_ReturnAddress() == GAME(WAITS_FOR_LIGHT))
+    {
+        BYTE *light = PTRAT(GAME(LIGHT), 0);
+        Hurry(light, 1);
+        g_sleep(1);
+        Hurry(light, 0);
+    }
     else
         g_sleep(ms);
 }
@@ -518,6 +578,89 @@ static void WorldOfJobs(void)
     PTRAT(GAME(STEPPED), 0) = to;
 }
 
+static DWORD g_main;             /* the main thread */
+/* 1 — the way into another level, or the end of a game, has begun; 2 — the jobs before it are done, the level is being taken apart. In which thread */
+static volatile LONG g_goes;
+static DWORD g_goes_in;
+int LevelGoes(void) { return g_goes != 0; }
+
+/* What the thread of the world has still to do as a level goes. Its row is emptied only while the world does not stand, and the last jobs of the main thread may ask it for something after that: a weapon into somebody's
+   hand, a thing to be let go. Till 0.9.84 that was done in the first step of the next level, with bodies that were no more. SEEN: a guest's game ended as he came in (0x1558CD): a friend had been given his weapon in
+   the last moment of the level before. So it is done while all of it is there, by the thread whose work it is, and then what that asks of the main thread. The game's own alone: those of the kit go round for ever, and
+   ask for themselves whether there is a level */
+enum { EMPTY_NOT, EMPTY_ASKED, EMPTY_GOES, EMPTY_DONE };
+static volatile LONG g_empties;
+
+static int OfTheGame(Row *row, int only_look)
+{
+    DWORD at = row->first;
+    int left = (int)((row->end - at) & (JOBS - 1)), n = 0;
+    for (; left > 0; left--, at = (at + 1) & (JOBS - 1))
+    {
+        JobFn fn;
+        void *data;
+        int over = 1;
+        Locked(row, 1);
+        fn = row->job[at].fn;
+        data = row->job[at].data;
+        Locked(row, 0);
+        if ((BYTE *)fn < GAME(0x1000) || (BYTE *)fn >= GAME(0x2AA000))
+            continue;
+        n++;
+        if (only_look)
+            continue;
+        __try
+        {
+            over = !fn(data);
+        }
+        __except (EXCEPTION_EXECUTE_HANDLER)
+        {
+            Log("mend fault a last job %llX", (unsigned long long)((BYTE *)fn - GAME(0)));
+        }
+        if (over)
+            Off(row, at);
+    }
+    return n;
+}
+
+/* the thread of the steps, while the world stands */
+static void LastJobs(void)
+{
+    if (InterlockedCompareExchange(&g_empties, EMPTY_GOES, EMPTY_ASKED) != EMPTY_ASKED)
+        return;
+    WorldOfJobs();
+    OfTheGame((Row *)GAME(SIM_QUEUE), 0);
+    InterlockedExchange(&g_empties, EMPTY_DONE);
+}
+
+/* the main thread, in the last moment of a level */
+static void Empties(void)
+{
+    int round, worlds = 0, own = 0;
+    for (round = 0; round < 6; round++)
+    {
+        int n = g_counts && g_steps ? OfTheGame((Row *)GAME(SIM_QUEUE), 1) : 0, m;
+        if (n)
+        {
+            DWORD began = GetTickCount();
+            InterlockedExchange(&g_empties, EMPTY_ASKED);
+            /* (not for ever: a thread that does not come by is not there) */
+            while (g_empties != EMPTY_DONE && GetTickCount() - began < 3000)
+                Sleep(1);
+            /* (one that is in the middle of it is waited for) */
+            while (InterlockedCompareExchange(&g_empties, EMPTY_NOT, EMPTY_ASKED) == EMPTY_GOES && GetTickCount() - began < NO_LONGER)
+                Sleep(1);
+            worlds += n;
+        }
+        m = OfTheGame((Row *)GAME(MAIN_QUEUE), 0);
+        own += m;
+        if (!n && !m)
+            break;
+    }
+    if (worlds || own)
+        Log("mend last jobs: %d of the world, %d of the main thread", worlds, own);
+}
+
 /* in the place of FUN_10001ac10: those that are there now, each off the row when it is over (whoever has asked for it may be waiting for that) — or when it has ended in an exception */
 static void JobsDone(Row *row)
 {
@@ -544,6 +687,29 @@ static void JobsDone(Row *row)
                 Off(row, at);
         }
     }
+    if (row == (Row *)GAME(MAIN_QUEUE))
+        g_main = GetCurrentThreadId();
+    if (g_goes == 1 && row == (Row *)GAME(MAIN_QUEUE) && GetCurrentThreadId() == g_goes_in)
+    {
+        g_goes = 2;
+        NetLevelGoes(0);
+        Settle();
+        Empties();
+        Settle();
+        NetLevelGoes(1);
+    }
+}
+
+/* The world of a level that is taken apart stands: the number of pauses is 1 at least. (The game sees to it «if there is none» and has counted them all itself; but in a game together the pause of an open menu is taken
+   away, and the menu takes its own back when it is shut: there may be none, or one less than none) */
+static void Stands(void)
+{
+    volatile LONG *pauses = (volatile LONG *)GAME(PAUSES);
+    if (*pauses < 1)
+    {
+        Log("mend the world was still going, pauses %ld", *pauses);
+        *pauses = 1;
+    }
 }
 
 /* (either place is taken a moment before it is known what stood there) */
@@ -551,19 +717,39 @@ static void ToAnother(void *name, __int64 b, __int64 c)
 {
     while (!g_another)
         Sleep(0);
-    Settle();
-    g_another(name, b, c);
+    g_goes_in = GetCurrentThreadId();
+    g_goes = 1;
+    Stands();
+    __try
+    {
+        Settle();
+        g_another(name, b, c);
+    }
+    __finally
+    {
+        g_goes = 0;
+    }
 }
 
 static void GameEnds(void)
 {
     while (!g_ends)
         Sleep(0);
-    Settle();
-    /* (what is to be done with them in the main thread, too: on the way into another level the game does it itself) */
-    WorldStands();
-    ((void (*)(void *))GAME(0x1AC10))(GAME(MAIN_QUEUE));
-    g_ends();
+    g_goes_in = GetCurrentThreadId();
+    g_goes = 1;
+    Stands();
+    __try
+    {
+        Settle();
+        /* (what is to be done with them in the main thread, too: on the way into another level the game does it itself) */
+        WorldStands();
+        ((void (*)(void *))GAME(0x1AC10))(GAME(MAIN_QUEUE));
+        g_ends();
+    }
+    __finally
+    {
+        g_goes = 0;
+    }
 }
 
 /* the pointer of the writer of messages is set once, as the game begins; the second place is one that calls it: both name it by its distance, so it stands where it is looked for */
@@ -729,6 +915,43 @@ extern IMAGE_DOS_HEADER __ImageBase;
 #define GAME_CODE 0x2AA000
 __declspec(thread) int g_guess;
 
+static const Site Bodies[] = {{"IntoPhysics", 0x80510, 24, "55 48 89 E5 48 8D A4 24 70 FF FF FF 48 89 5D A8 48 89 4D F0 48 89 55 F8"}};
+typedef void (*IntoFn)(BYTE *space, BYTE *thing);
+static volatile IntoFn g_into;
+
+/* in the place of FUN_100080510, in the thread of the steps (now and then in the main one): a thing of the scene and, one by one, by this same way, all that hangs on it */
+static void IntoPhysics(BYTE *space, BYTE *thing)
+{
+    static __declspec(thread) BYTE *on;     /* what this one hangs on */
+    static volatile LONG said;
+    BYTE *was = on;
+    int left_out = !thing;
+    while (!g_into)
+        Sleep(0);
+    if (thing)
+    {
+        on = thing;
+        __try
+        {
+            g_into(space, thing);
+        }
+        __except (EXCEPTION_EXECUTE_HANDLER)
+        {
+            left_out = 1;
+        }
+        on = was;
+    }
+    if (left_out && InterlockedIncrement(&said) <= 12)
+        __try
+        {
+            Log("mend a thing without a body: %p of %p, kind %X, so many hang on that %d", thing, was, was ? U32AT(was, 8) : 0, was ? (int)U32AT(was, 0x118) + 1 : 0);
+        }
+        __except (EXCEPTION_EXECUTE_HANDLER)
+        {
+            Log("mend a thing without a body: %p of %p", thing, was);
+        }
+}
+
 /* 1 — this place in the code comes right after a call: a function called from there comes back to it */
 static int AfterCall(const BYTE *at)
 {
@@ -743,9 +966,8 @@ static int AfterCall(const BYTE *at)
 }
 
 /* who called whom: the places the stack names, the nearest first, the module's own with an m before them */
-static void Callers(const CONTEXT *c, char *to, size_t size)
+static void Names(const BYTE *const *at, const BYTE *const *end, char *to, size_t size)
 {
-    const BYTE *const *at = (const BYTE *const *)(c->Rsp & ~(DWORD64)7), *const *end = (const BYTE *const *)((const NT_TIB *)NtCurrentTeb())->StackBase;
     const BYTE *mine = (const BYTE *)&__ImageBase, *game = GAME(0);
     DWORD all = ((const IMAGE_NT_HEADERS *)(mine + __ImageBase.e_lfanew))->OptionalHeader.SizeOfCode;
     size_t used = 0;
@@ -762,6 +984,44 @@ static void Callers(const CONTEXT *c, char *to, size_t size)
     }
 }
 
+static void Callers(const CONTEXT *c, char *to, size_t size)
+{
+    Names((const BYTE *const *)(c->Rsp & ~(DWORD64)7), (const BYTE *const *)((const NT_TIB *)NtCurrentTeb())->StackBase, to, size);
+}
+
+/* what the main thread is about just now, for a fault in another one: two threads at one thing is what most of them come from */
+static void MainIsAt(char *to, size_t size)
+{
+    static const BYTE *kept[1500];
+    static volatile LONG taken;
+    HANDLE main = g_main && g_main != GetCurrentThreadId() ? OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_QUERY_INFORMATION, FALSE, g_main) : NULL;
+    size_t n = 0;
+    to[0] = 0;
+    if (!main)
+        return;
+    if (!InterlockedExchange(&taken, 1))
+    {
+        CONTEXT c;
+        MEMORY_BASIC_INFORMATION in;
+        memset(&c, 0, sizeof c);
+        c.ContextFlags = CONTEXT_CONTROL;
+        /* (nothing here but looking and copying: it may hold any lock) */
+        if (SuspendThread(main) != (DWORD)-1)
+        {
+            if (GetThreadContext(main, &c) && VirtualQuery((const void *)c.Rsp, &in, sizeof in) && in.State == MEM_COMMIT)
+            {
+                n = min(sizeof kept, (size_t)((BYTE *)in.BaseAddress + in.RegionSize - (BYTE *)(c.Rsp & ~(DWORD64)7))) / sizeof kept[0];
+                memcpy((void *)kept, (const void *)(c.Rsp & ~(DWORD64)7), n * sizeof kept[0]);
+            }
+            ResumeThread(main);
+        }
+        if (n)
+            Names((const BYTE *const *)kept, (const BYTE *const *)kept + n, to, size);
+        InterlockedExchange(&taken, 0);
+    }
+    CloseHandle(main);
+}
+
 static LONG CALLBACK Caught(EXCEPTION_POINTERS *what)
 {
     static volatile LONG count;
@@ -769,10 +1029,13 @@ static LONG CALLBACK Caught(EXCEPTION_POINTERS *what)
     ULONG_PTR at = (ULONG_PTR)r->ExceptionAddress - (ULONG_PTR)GAME(0), own = (ULONG_PTR)r->ExceptionAddress - (ULONG_PTR)&__ImageBase;
     if (r->ExceptionCode == EXCEPTION_ACCESS_VIOLATION && (at < GAME_CODE || (own < 0x200000 && !g_guess)) && r->NumberParameters >= 2 && InterlockedIncrement(&count) <= 24)
     {
-        char from[256];
+        char from[256], other[256];
         Callers(what->ContextRecord, from, sizeof from);
+        MainIsAt(other, sizeof other);
         Log("%s fault at %X %s %llX from%s", at < GAME_CODE ? "game" : "module", (DWORD)(at < GAME_CODE ? at : own), r->ExceptionInformation[0] ? "writing" : "reading",
             (unsigned long long)r->ExceptionInformation[1], from);
+        if (other[0])
+            Log("%s fault, the main thread is at%s", at < GAME_CODE ? "game" : "module", other);
     }
     return EXCEPTION_CONTINUE_SEARCH;
 }
@@ -801,7 +1064,9 @@ void MendStart(BYTE *image)
         g_ground_goes = (GroundFn)Detour(0x1B78F0, 5, (void *)GroundGoes);
     if (PlacesRight(image, Leaves, sizeof Leaves / sizeof Leaves[0], "mend"))
         g_scene_step = (SceneFn)Detour(0x5B170, 12, (void *)SceneStep);
-    Log("mend on pictures=%d people=%d lamps=%d clouds=%d parts=%d reach=%d says=%d sounds=%d steps=%d locks=%d grass=%d leaves=%d", pictures, g_another != NULL && g_ends != NULL, g_lamps != NULL, g_cloud != NULL,
+    if (PlacesRight(image, Bodies, 1, "mend"))
+        g_into = (IntoFn)Detour(0x80510, 12, (void *)IntoPhysics);
+    Log("mend on bodies=%d pictures=%d people=%d lamps=%d clouds=%d parts=%d reach=%d says=%d sounds=%d steps=%d locks=%d grass=%d leaves=%d", g_into != NULL, pictures, g_another != NULL && g_ends != NULL, g_lamps != NULL, g_cloud != NULL,
         PlacesRight(image, Parts, 1, "mend") && Detour(0x103A90, 5, (void *)PartOfRecord) != NULL,
         PlacesRight(image, Reach, sizeof Reach / sizeof Reach[0], "mend") && ReachStart(), PlacesRight(image, Reports, sizeof Reports / sizeof Reports[0], "mend") && WriterStart(),
         PlacesRight(image, Sounds, sizeof Sounds / sizeof Sounds[0], "mend") && SoundsStart(), PlacesRight(image, Steps, sizeof Steps / sizeof Steps[0], "mend") && StepsStart(), locks, g_ground_goes != NULL, g_scene_step != NULL);

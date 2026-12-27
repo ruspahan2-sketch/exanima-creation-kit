@@ -855,6 +855,16 @@ static void Over(BYTE *view, Shown *s, int pointed)
                 y -= (int)U32AT(font, 0xC) + 1;
             }
         }
+        if (friend_)
+        {
+            char still[64];
+            if (NetSilentWords(who, still, sizeof still))
+            {
+                Say(&l, "%s", still);
+                Write(p[0] - Wide(font, &l) / 2.0f, y - 3 - (int)U32AT(font, 0xC) - 1, &l, sells, 1);
+                y -= (int)U32AT(font, 0xC) + 1;
+            }
+        }
         if (pointed && s->mood != MOOD_OWN && !friend_ && !NetGuest() && g_key_body && g_say[SAY_ENTER])
         {
             Say(&l, "%s", SAY(SAY_ENTER));

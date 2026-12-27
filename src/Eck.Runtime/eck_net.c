@@ -404,7 +404,7 @@ typedef struct
     Shot shots[KEPT];               /* a ring; the newest is at (count - 1) & (KEPT - 1) */
     unsigned count;
     double play;                    /* the moment of the other world that is shown now */
-    DWORD last, heard;
+    DWORD last, heard, rests;       /* rests: since when he need not be in the world here, | 1 */
     int playing, posed, fresh;      /* posed: 1 — for the first time, 2 — he was at the step before as well */
     float gap;                      /* so many milliseconds are between two of his snapshots */
     int known, missed;              /* a guest: he has been found in the host's list; so many lists have come without him since */
@@ -505,7 +505,7 @@ static void Take(Puppet *p, const Shot *s)
 #define LAG_LEAST 48
 #define LAG_MOST 400
 #define LAG_WINDOWS 4           /* of a second each */
-static struct { int begun, at; DWORD since, last; int least[LAG_WINDOWS], most[LAG_WINDOWS], came, lost, came_all, lost_all; float delay; } g_lag[MAX_PLAYERS];
+static struct { int begun, at; DWORD since, last, marked; int first, least, most, wide[LAG_WINDOWS], came, lost, came_all, lost_all; float delay, went[LAG_WINDOWS], pace; } g_lag[MAX_PLAYERS];
 
 static DWORD g_arrived;                 /* when this level began, by the clock of the world */
 
@@ -519,10 +519,12 @@ static void Came(int from, DWORD time)
         memset(&g_lag[from], 0, sizeof g_lag[from]);
         g_lag[from].begun = 1;
         g_lag[from].since = now;
-        for (i = 0; i < LAG_WINDOWS; i++)
-            g_lag[from].least[i] = g_lag[from].most[i] = late;
+        g_lag[from].first = g_lag[from].least = g_lag[from].most = late;
         g_lag[from].delay = (float)g_first_delay;
-        g_lag[from].last = time;
+        g_lag[from].last = g_lag[from].marked = time;
+        g_lag[from].pace = 1;
+        for (i = 0; i < LAG_WINDOWS; i++)
+            g_lag[from].went[i] = 1;
         return;
     }
     gap = (int)(time - g_lag[from].last);
@@ -540,18 +542,30 @@ static void Came(int from, DWORD time)
     }
     if (now - g_lag[from].since > 1000)
     {
+        /* A computer that does not keep the pace lets its world go slower, for as long as it is so (FUN_10008bce0): the other's clock is then quicker than this one's all the time. One second of it is a hitch, and is
+           caught up with; four in a row are the pace he is shown at */
+        float pace = 1e9f;
+        g_lag[from].went[g_lag[from].at] = (float)(int)(time - g_lag[from].marked) / (float)(now - g_lag[from].since);
+        g_lag[from].marked = time;
+        for (i = 0; i < LAG_WINDOWS; i++)
+            if (fabsf(g_lag[from].went[i] - 1) < fabsf(pace - 1))
+                pace = g_lag[from].went[i];
+        g_lag[from].pace = fabsf(pace - 1) < 0.1f || pace < 0.1f || pace > 6 ? 1 : pace;
         g_lag[from].since = now;
         g_lag[from].at = (g_lag[from].at + 1) % LAG_WINDOWS;
-        g_lag[from].least[g_lag[from].at] = g_lag[from].most[g_lag[from].at] = late;
+        g_lag[from].first = g_lag[from].least = g_lag[from].most = late;
+        g_lag[from].wide[g_lag[from].at] = 0;
         g_lag[from].came = g_lag[from].came * 7 / 8;
         g_lag[from].lost = g_lag[from].lost * 7 / 8;
     }
+    g_lag[from].least = min(g_lag[from].least, late);
+    g_lag[from].most = max(g_lag[from].most, late);
+    /* What the way makes late comes back. When one of the two worlds goes slower than the other, each snapshot is later than the one before (or sooner), and that is not the way's doing: of the width what has not come
+       back is taken away. (SEEN: a computer that went at six tenths of the pace showed everybody 400 ms late, on a way that needed 60) */
     i = g_lag[from].at;
-    g_lag[from].least[i] = min(g_lag[from].least[i], late);
-    g_lag[from].most[i] = max(g_lag[from].most[i], late);
-    /* (each second by itself: when one of the two worlds goes a little slower than the other, that is not the way's doing) */
+    g_lag[from].wide[i] = max(g_lag[from].wide[i], g_lag[from].most - g_lag[from].least - abs(late - g_lag[from].first));
     for (need = i = 0; i < LAG_WINDOWS; i++)
-        need = max(need, g_lag[from].most[i] - g_lag[from].least[i]);
+        need = max(need, g_lag[from].wide[i]);
     need += every + 12;
     /* (with one of a hundred lost there is to be room for a missing one) */
     if (g_lag[from].lost * 100 > g_lag[from].came)
@@ -568,6 +582,12 @@ static int LagOf(const Puppet *p)
 {
     float own = Lag(p->creature ? 0 : (int)(p->id & 0xFF) - 1) + max(p->gap - g_every * 12, 0);
     return (int)min(own, LAG_MOST);
+}
+
+static float PaceOf(const Puppet *p)
+{
+    int place = p->creature ? 0 : (int)(p->id & 0xFF) - 1;
+    return place >= 0 && place < MAX_PLAYERS && g_lag[place].begun ? g_lag[place].pace : 1;
 }
 
 /* So far nobody flies in that time (milliseconds): forty metres a second. Whoever is farther was set down there at once - beside a friend, out of a chasm, at another place of a level. Led along the way between the two
@@ -896,6 +916,29 @@ static void Sees(BYTE *mind)
 
 static void Forget(Puppet *p);
 
+/* The game takes a creature nobody is near to out of the world, and it is his own mind that does it (FUN_1000b4570). The mind of one who is led does not come to that: till 0.9.84 whoever had once been in a guest's
+   world stayed there, however long he had been resting in the host's. SEEN: the host's game had fallen and come back, and there were 33 in the guest's world where the host's had 9: its steps took twice as long.
+   So it is done here in the same way. What brings him back is his mind, which is asked while he is out (NetAwake, eck_awake.c) */
+#define RESTS_AFTER 3000
+static void Rests(Puppet *p, BYTE *mind, DWORD now)
+{
+    BYTE *who = p->who;
+    if (!p->creature || p->leaving || U32AT(mind, 0x50) != 1 || (U32AT(who, 0xDF4) & 0x800) || (U32AT(who, 0xDF8) & 0x10) || !Newest(p) || NetAwake(who, AwakeNear(mind)))
+    {
+        p->rests = 0;
+        return;
+    }
+    if (!p->rests)
+        p->rests = now | 1;
+    if ((int)(now - p->rests) < RESTS_AFTER)
+        return;
+    p->rests = 0;
+    U32AT(mind, 0x50) = 2;
+    ((void (*)(BYTE *))GAME(0x14F100))(who);        /* his voice and the sounds of his hands */
+    ((QueueFn)GAME(0x1A890))(GAME(MAIN_QUEUE), (JobFn)GAME(0xAAB60), mind);
+    U32AT(mind, 0x968) = 0x50;
+}
+
 static void Step(Puppet *p)
 {
     BYTE *who = p->who, *mind;
@@ -924,7 +967,7 @@ static void Step(Puppet *p)
             p->play = want;
             p->playing = 1;
         }
-        p->play += passed;
+        p->play += passed * PaceOf(p);
         lack = want - p->play;
         /* the two clocks go side by side: what comes unevenly is made even, and only a long stop is jumped over */
         p->play = lack > 400 || lack < -400 ? want : p->play + lack * 0.03;
@@ -960,6 +1003,7 @@ static void Step(Puppet *p)
     if (WireMe() == 0 && !p->creature)
         Sees(mind);
     PowersLed(who);
+    Rests(p, mind, now);
 }
 
 /* in the place of the game's step of a character: 1 — he is led, his own mind and muscles do nothing */
@@ -1302,6 +1346,7 @@ static char Make(void *data)
         U32AT(wish, 0x6C) = 0x2500;     /* (0x2000 — he is not written into the game's save, as a demon that has been called) */
         U32AT(record, 0x5C) = *(DWORD *)GAME(LOCALE);
         p->record = record;
+        p->asked = SIM_NOW() | 1;       /* (on a slow computer the wish itself waits for many seconds: the time to come is counted from now, not from the asking) */
         Log("net body %X is made at %.0f %.0f %.0f in a room=%d", p->id, F32AT(wish, 0xC), F32AT(wish, 0x10), F32AT(wish, 0x14), PTRAT(wish, 0x5C) != NULL);
         (*(void (**)(BYTE *))GAME(CREATE))(wish);
     }
@@ -1500,7 +1545,7 @@ static void Erase(const Traces *t)
 
 static char Erased(void *data)
 {
-    if (!WorkerIdle())
+    if (!WorkerFree())
     {
         Later(Erased, data);
         return 0;
@@ -1835,6 +1880,7 @@ static struct
 
 /* everybody begins a level at one place: whoever is not the host steps aside before the others see him. Till then he says nothing of himself */
 static int g_settled;
+static DWORD g_aside;           /* when he has stepped aside, by the clock of the world */
 static DWORD g_taken;       /* when the creatures of the level were looked through */
 
 static struct
@@ -1848,8 +1894,8 @@ static DWORD g_ways;
 
 /* ------------------------------------------------------------------ words for the player: lines «say» of the file, in the letters of the game's font */
 
-enum { TOLD_CAME, TOLD_GONE, TOLD_LOST, TOLD_CONTENT, TOLD_VERSION, TOLD_FELL, TOLD_WAIT, TOLD_AWAY, TOLD_GIVEN, TOLD_TAKEN, TOLD_OTHERS, TOLD_COUNT = TOLD_OTHERS + 9 };
-static const char *const ToldNames[TOLD_COUNT] = {"came", "gone", "lost", "content", "version", "fell", "wait", "away", "given", "taken", "alone", "down", "helps", "lies", "rises", "chasm", "price", "nobody", "carried"};
+enum { TOLD_CAME, TOLD_GONE, TOLD_LOST, TOLD_CONTENT, TOLD_VERSION, TOLD_FELL, TOLD_WAIT, TOLD_AWAY, TOLD_GIVEN, TOLD_TAKEN, TOLD_OTHERS, TOLD_COUNT = TOLD_OTHERS + 12 };
+static const char *const ToldNames[TOLD_COUNT] = {"came", "gone", "lost", "content", "version", "fell", "wait", "away", "given", "taken", "alone", "down", "helps", "lies", "rises", "chasm", "price", "nobody", "carried", "silent", "quiet", "first"};
 static char g_told_text[2][TOLD_COUNT][160];    /* in Russian, in English */
 
 static void SayLine(const char *line, int english)
@@ -2458,7 +2504,7 @@ int NetShown(const BYTE *who, double *play)
 
 BYTE *NetBody(int from, int of, DWORD id)
 {
-    Puppet *p = of == OF_PLAYER ? &g_puppets[from] : from == 0 ? CreatureOf(id) : NULL;
+    Puppet *p = of == OF_PLAYER ? ((DWORD)from < MAX_PLAYERS ? &g_puppets[from] : NULL) : from == 0 ? CreatureOf(id) : NULL;
     return p && p->used && !p->leaving ? p->who : NULL;
 }
 
@@ -2524,6 +2570,48 @@ const char *NetNameOf(const BYTE *who)
             if (g_puppets[i].used && g_puppets[i].who == who)
                 return WireName(i);
     return NULL;
+}
+
+/* For so many seconds nothing has come of another player who stands here. He stands like a stone meanwhile, and so does everybody whom the host counts: SEEN, and not a word of why */
+int NetSilent(const BYTE *who)
+{
+    int i;
+    if (g_led)
+        for (i = 0; i < MAX_PLAYERS; i++)
+            if (g_puppets[i].used && g_puppets[i].who == who)
+                return (int)(Elapsed(GetTickCount(), g_puppets[i].heard) / 1000);
+    return 0;
+}
+
+/* the main thread: that stands under his name */
+int NetSilentWords(const BYTE *who, char *out, int size)
+{
+    const char *t = NetText("silent"), *at = strchr(t, '%');
+    int for_ = NetSilent(who);
+    if (for_ < 2 || !at)
+        return 0;
+    _snprintf_s(out, size, _TRUNCATE, "%.*s%d%s", (int)(at - t), t, for_, at + 1);
+    return 1;
+}
+
+/* the thread of the world: a word of it, once. (When a guest does not hear the host, he hears nobody) */
+static void Unheard(void)
+{
+    static BYTE told[MAX_PLAYERS];
+    int i, host = !g_game.host && g_puppets[0].used && g_puppets[0].who && NetSilent(g_puppets[0].who) >= 2;
+    for (i = 0; i < MAX_PLAYERS; i++)
+    {
+        int for_ = g_puppets[i].used && g_puppets[i].who ? NetSilent(g_puppets[i].who) : 0;
+        if (for_ < 1)
+            told[i] = 0;
+        else if (for_ >= 3 && !told[i])
+        {
+            told[i] = 1;
+            Log("net nothing has come of %d for %d s", i, for_);
+            if (!i || !host)
+                NetSay("quiet", WireName(i));
+        }
+    }
 }
 
 /* ------------------------------------------------------------------ the creatures of the host */
@@ -2887,11 +2975,14 @@ static TravelFn g_travel;
 static int g_led_away;              /* this copy goes where it was told to go */
 static Way g_way;
 static DWORD g_way_since, g_apart;  /* since when it is about to go; since when the host is elsewhere */
+static Way g_host_goes;             /* where the host is on his way to; locale 0 - he is where he has said he is */
 
 /* They come together: whoever was in a level with this player as he left it is waited for at the other end. The world stands till all of them are there - the thread that steps it hears nobody meanwhile, so the wire's
-   thread itself notes who is where */
-#define WAIT_FOR 30000
-static volatile LONG g_is_in[MAX_PLAYERS];
+   thread itself notes who is where. Whoever has said since that he is elsewhere is not on his way here; whoever says nothing is still reading the level, and a weak computer needs a minute and more for that
+   (till 0.9.84 it had half a minute). One whose game does not answer at all is gone after 15 seconds (eck_wire.c) */
+#define WAIT_FOR 120000
+static volatile LONG g_is_in[MAX_PLAYERS], g_named[MAX_PLAYERS];     /* the level he has named last; how often he has named one */
+static LONG g_named_then[MAX_PLAYERS];                               /* ... as this player left */
 static volatile LONG g_with, g_waits;       /* a bit for each: who is to come along; who is waited for */
 static DWORD g_waits_since;
 
@@ -2904,6 +2995,18 @@ static void Noted(int type, int from, const BYTE *data, int size)
         memcpy(&where, data, 4);
     if ((type == SAY_WHERE && size == 8) || type == NEWS_GONE || type == NEWS_CAME)
         InterlockedExchange(&g_is_in[from], where);
+    if (type == SAY_WHERE && size == 8)
+    {
+        InterlockedIncrement(&g_named[from]);
+        /* Whoever leaves a level last goes on sending where he is for most of a second, and whoever has gone before him hears nobody till the next one begins. SEEN: the host had a friend's body made in the new level
+           where the friend had stood in the old one; it was there already as the friend came in at the same place as the host, and both were thrown down */
+        WireShotsOff(from);
+    }
+}
+
+static int OnHisWay(int who)
+{
+    return who != WireMe() && WireHere(who) && g_is_in[who] != *(int *)GAME(LOCALE) && g_named[who] == g_named_then[who];
 }
 
 /* the main thread, every picture: 1 — somebody is still on his way */
@@ -2914,7 +3017,7 @@ static int Waits(void)
     if (!of)
         return 0;
     for (i = 0; i < MAX_PLAYERS; i++)
-        if ((of >> i & 1) && i != WireMe() && WireHere(i) && g_is_in[i] != *(int *)GAME(LOCALE))
+        if ((of >> i & 1) && OnHisWay(i))
             left |= 1 << i;
     if (left && Elapsed(GetTickCount(), g_waits_since) < WAIT_FOR)
         return 1;
@@ -2932,7 +3035,7 @@ int NetWaits(char *out, int size)
     if (!of || !NetOn())
         return 0;
     for (i = 0; i < MAX_PLAYERS; i++)
-        if ((of >> i & 1) && i != WireMe() && WireHere(i) && g_is_in[i] != *(int *)GAME(LOCALE))
+        if ((of >> i & 1) && OnHisWay(i))
         {
             if (names[0])
                 strcat_s(names, sizeof names, ", ");
@@ -2959,7 +3062,8 @@ static int Friends(void)
 /* the main thread, in the place of the game's: way — the level, the gate, marks */
 static char OnTravel(DWORD *way)
 {
-    int i, with;
+    int i, with, told = 0;
+    char went;
     if (way && *(volatile DWORD *)GAME(IN_LEVEL) && WireMe() >= 0 && Friends())
     {
         Way w;
@@ -2967,10 +3071,15 @@ static char OnTravel(DWORD *way)
         w.gate = (int)way[1];
         w.who = g_led_away ? g_way.who : WireMe();
         for (i = 0, with = 0; i < MAX_PLAYERS; i++)
-            if (i != WireMe() && WireHere(i) && (g_others[i].locale == *(int *)GAME(LOCALE) || (g_led_away && (i == 0 || i == g_way.who))))
+            if (i != WireMe() && WireHere(i) && (g_is_in[i] == *(int *)GAME(LOCALE) || (g_led_away && (i == 0 || i == g_way.who))))
                 with |= 1 << i;
+        for (i = 0; i < MAX_PLAYERS; i++)
+            g_named_then[i] = g_named[i];
         if (g_game.host)
+        {
             WireSay(WIRE_ALL, SAY_GO, &w, sizeof w);
+            told = 1;
+        }
         else if (!g_led_away && g_others[0].locale == *(int *)GAME(LOCALE))
         {
             WireSay(0, SAY_GO, &w, sizeof w);
@@ -2997,10 +3106,20 @@ static char OnTravel(DWORD *way)
         {
             Log("net fault traces");
         }
-    return g_travel(way);
+    went = g_travel(way);
+    /* (he goes in that very call. Should the game not find such a level, he is where he was, and nobody is to wait for him elsewhere) */
+    if (told && *(volatile DWORD *)GAME(IN_LEVEL))
+    {
+        Log("net the way leads nowhere");
+        Where_(WIRE_ALL);
+    }
+    return went;
 }
 
-/* the main thread: whoever lies without feeling comes to himself first; out of another's body as the game itself does it at a way out */
+/* the others go to another level, and this player is to go with them */
+int NetGoes(void) { return g_way_since && GetTickCount() - g_way_since > 300; }
+
+/* the main thread: whoever lies without feeling comes to himself first (eck_fallen.c lets him, as soon as there is a way); out of another's body as the game itself does it at a way out */
 static char Follow(void *data)
 {
     BYTE *me = PTRAT(GAME(PLAYER), 0), *own = PTRAT(GAME(POSSESSED), 0);
@@ -3017,7 +3136,7 @@ static char Follow(void *data)
         {
             if (own)
                 ((void (*)(BYTE *))GAME(0x1E5AD0))(own);
-            else if (!(U32AT(me, 0xDF4) & 0xA00))
+            else if (!(U32AT(me, 0xDF4) & 0x800))
             {
                 ((void (*)(DWORD **, __int64))GAME(0xED70))(&way, 12);
                 way[0] = (DWORD)g_way.locale;
@@ -3053,19 +3172,21 @@ static void Go(const Way *w)
     Later(Follow, NULL);
 }
 
-/* a guest whose host is in another level, and nothing takes him there */
+/* A guest whose host is in another level, and nothing takes him there. Where the host is on his way to counts before where he was: his computer may need a minute for the level, and whoever has come there sooner
+   stays. SEEN on a slow one: the guest had waited his half minute, was led back to the level both had left, and as he went the host came */
 static void Apart(void)
 {
     DWORD now = GetTickCount();
-    if (g_game.host || WireMe() < 1 || !WireHere(0) || !g_others[0].locale || g_others[0].locale == *(int *)GAME(LOCALE) || g_way_since)
+    int locale = g_host_goes.locale ? g_host_goes.locale : g_others[0].locale;
+    if (g_game.host || WireMe() < 1 || !WireHere(0) || !locale || locale == *(int *)GAME(LOCALE) || g_way_since)
         g_apart = 0;
     else if (!g_apart)
         g_apart = now | 1;
     else if ((int)(now - g_apart) > 5000)
     {
         Way w;
-        w.locale = g_others[0].locale;
-        w.gate = g_others[0].gate;
+        w.locale = locale;
+        w.gate = g_host_goes.locale ? g_host_goes.gate : g_others[0].gate;
         w.who = 0;
         g_apart = 0;
         Go(&w);
@@ -3119,7 +3240,13 @@ static void Heard(const Message *m)
             g_lost = GetTickCount() | 1;
         }
         g_was_in = 0;
+        /* (whoever dragged this one where he lay does so no more: the ties would hold him to that place after he has got up) */
+        FallenAlone();
+        /* (should he come back while this one is still here, their creatures are compared anew, as when one comes in) */
+        g_being_count = -1;
+        g_sorted = 0;
         TimeAlone();
+        g_host_goes.locale = 0;
         for (from = 0; from < MAX_PLAYERS; from++)
         {
             g_others[from].locale = 0;
@@ -3144,6 +3271,13 @@ static void Heard(const Message *m)
         {
             memcpy(&g_others[from].locale, m->data, 4);
             memcpy(&g_others[from].gate, m->data + 4, 4);
+            if (!from)
+            {
+                g_host_goes.locale = 0;
+                /* (he was to go, and has not gone: OnTravel) */
+                if (g_others[0].locale == *(int *)GAME(LOCALE))
+                    g_way_since = 0;
+            }
             if (g_others[from].locale != *(int *)GAME(LOCALE))
             {
                 ThingsGone(from);
@@ -3249,7 +3383,11 @@ static void Heard(const Message *m)
             FallenPrice(from);
         break;
     case SAY_GO:
-        if (m->size == sizeof(Way) && (from == 0 || g_game.host) && g_others[from].locale == *(int *)GAME(LOCALE))
+        if (m->size != sizeof(Way) || (from && !g_game.host))
+            break;
+        if (!from)
+            memcpy(&g_host_goes, m->data, sizeof g_host_goes);
+        if (g_others[from].locale == *(int *)GAME(LOCALE))
             Go((const Way *)m->data);
         break;
     case SAY_CAST:
@@ -3322,15 +3460,23 @@ static void Other(int from, const Shot *s)
         BYTE *me = PTRAT(GAME(PLAYER), 0);
         float x = F32AT(me, 0xADC) - s->place[0], z = F32AT(me, 0xAE4) - s->place[2];
         g_others[from].seen = 1;
-        if (WireMe() > 0 && !g_settled && (x * x + z * z < 130 * 130 || (from == 0 && x * x + z * z > 2500.0f * 2500)))
+        if ((WireMe() > 0 ? !g_settled : SIM_NOW() - g_arrived < 4000) && (x * x + z * z < 130 * 130 || (from == 0 && x * x + z * z > 2500.0f * 2500)))
         {
-            /* everybody comes in at one place, and one who comes later is taken to the host */
-            int apart = x * x + z * z > 130 * 130;
+            /* everybody comes in at one place, and one who comes later is taken to the host. (The host steps aside too when somebody stands there already: whoever has come in with him has done so before he is seen) */
+            int apart = x * x + z * z > 130 * 130, put;
             float there[3];
             there[0] = s->place[0];
             there[1] = apart ? s->place[1] + s->feet[1] : F32AT(me, 0xAE0);
             there[2] = s->place[2];
-            Log("net steps %s: %d", apart ? "to the host" : "aside", StandBeside(me, there, 150));
+            put = StandBeside(me, there, 150, WireMe() * 3);
+            /* (one whose body has given way as he came in is beneath the floor the other stands on: SEEN, no place was found for him, and he fell out of the level) */
+            if (!put && !apart && fabsf(s->feet[1]) < 160)
+            {
+                there[1] = s->place[1] + s->feet[1];
+                put = 2 * StandBeside(me, there, 150, WireMe() * 3);
+            }
+            g_aside = SIM_NOW();
+            Log("net steps %s: %d", apart ? "to the host" : "aside", put);
         }
     }
     if (p->used && !p->leaving)
@@ -3435,6 +3581,7 @@ static void Fresh(void)
     g_was_in = g_no_said = g_kept = g_settled = g_led_away = 0;
     g_way_since = g_apart = g_lost = g_taken = 0;
     g_with = g_waits = 0;
+    g_host_goes.locale = 0;
     g_being_count = -1;
     g_sorted = 0;
     memset(g_lag, 0, sizeof g_lag);
@@ -3510,16 +3657,15 @@ static void Together(BYTE *player)
         return;
     if (!g_settled)
     {
-        /* he has seen everybody who is here, or somebody is silent */
-        int all = 1;
+        /* He has seen everybody who is here, or somebody is silent. Nobody shows himself before he has settled, so of two guests who come in together the one whose place in the game comes first waits for the other no
+           longer than one who has been here for long would need to be seen, and the other steps aside from him. (Till 0.9.84 they waited for one another, four seconds at every door) */
         for (i = 0; i < MAX_PLAYERS; i++)
-            if (i != WireMe() && WireHere(i) && !g_others[i].seen && (g_others[i].locale == *(int *)GAME(LOCALE) || !g_others[i].locale))
-                all = 0;
-        if (WireMe() != 0 && !all && now - g_arrived < 4000)
-            return;
+            if (WireMe() > 0 && i != WireMe() && WireHere(i) && !g_others[i].seen && (g_others[i].locale == *(int *)GAME(LOCALE) || !g_others[i].locale) && now - g_arrived < (i < WireMe() ? 4000u : 1800u))
+                return;
         g_settled = 1;
         g_taken = 0;
     }
+    Unheard();
     FallenStep(Mine(), g_scene, now);
     ThingsStep(now);
     RolesStep(g_scene, now);
@@ -3574,7 +3720,8 @@ static void Together(BYTE *player)
         g_look_asked = now;
         Later(TellLook, NULL);
     }
-    if (++step % g_every == 0 && ReadBody(Mine(), &s))
+    /* (the parts of one who has just been put somewhere are there after a step: till then his snapshot would have the place where all come in, and the host stands there) */
+    if (++step % g_every == 0 && now - g_aside > 30 && ReadBody(Mine(), &s))
     {
         DWORD id = (DWORD)WireMe();
         bytes[0] = OF_PLAYER;
@@ -3627,8 +3774,58 @@ static void Anew(void)
     g_taken = 0;
 }
 
+/* All that is known of a level, anew for this one; NULL — there is none. Whoever was led in the old one is gone with it */
+static void Begins_(BYTE *scene, DWORD began)
+{
+    int i;
+    for (i = 0; i < MAX_PUPPETS; i++)
+        if (g_puppets[i].used)
+            Forget(&g_puppets[i]);
+    g_scene = scene;
+    g_arrived = began;
+    g_settled = 0;
+    for (i = 0; i < MAX_PLAYERS; i++)
+    {
+        g_others[i].seen = 0;
+        g_others[i].changed = 1;            /* whoever was led has gone with the old level */
+    }
+    g_being_count = -1;
+    g_sorted = 0;
+    g_taken = 0;
+    memset(g_unknown, 0, sizeof g_unknown);
+    memset(g_dropped, 0, sizeof g_dropped);
+    AwakeLevel();
+    FallenLevel(scene ? Mine() : NULL, began);
+    RolesLevel();
+    PowersLevel();
+    ThingsLevel(scene);
+}
+
+/* The main thread, while a level is about to be taken apart and its world stands (eck_mend.c). What has been heard by now is still done; then (last) there is nobody and nothing of it any more, and whatever goes on
+   waiting for the main thread finds no level and ends. Till 0.9.84 the old one was forgotten in the first step of the next, and what was still to be done with it was done in the pictures before that step, with bodies
+   that were no more. SEEN on a slow computer: a guest's rows of things were counted in the record of somebody who had gone with the level before */
+static int g_held;                      /* the number of pauses is this module's */
+static int g_broken;                    /* the hooks have not been whole: nothing of it runs */
+void NetLevelGoes(int last)
+{
+    if (!g_puppets || g_broken)
+        return;
+    if (last)
+        __try
+        {
+            Begins_(NULL, SIM_NOW());
+            g_held = 0;
+        }
+        __except (EXCEPTION_EXECUTE_HANDLER)
+        {
+            Log("net fault the level goes");
+        }
+    LaterAll();
+}
+
 static char Tick(void *data)
 {
+    WireHolds(1);
     __try
     {
         BYTE *player = PTRAT(GAME(PLAYER), 0), *scene = player ? SceneOf(player) : NULL;
@@ -3642,29 +3839,8 @@ static char Tick(void *data)
         if (scene != g_scene || level != was)
         {
             was = level;
-            /* another level: whoever was led in the old one is gone with it */
-            for (i = 0; i < MAX_PUPPETS; i++)
-                if (g_puppets[i].used)
-                    Forget(&g_puppets[i]);
-            g_scene = scene;
             began = SIM_NOW();
-            g_arrived = began;
-            g_settled = 0;
-            for (i = 0; i < MAX_PLAYERS; i++)
-            {
-                g_others[i].seen = 0;
-                g_others[i].changed = 1;        /* whoever was led has gone with the old level */
-            }
-            g_being_count = -1;
-            g_sorted = 0;
-            g_taken = 0;
-            memset(g_unknown, 0, sizeof g_unknown);
-            memset(g_dropped, 0, sizeof g_dropped);
-            AwakeLevel();
-            FallenLevel();
-            RolesLevel();
-            PowersLevel();
-            ThingsLevel(scene);
+            Begins_(scene, began);
             if (g_game.on && scene)
             {
                 Where_(WIRE_ALL);
@@ -3716,11 +3892,14 @@ static char Tick(void *data)
             Log("net fault tick, no. %d", faults);
         Anew();
     }
+    WireHolds(0);
     ((QueueFn)GAME(0x1A890))(GAME(SIM_QUEUE), Tick, NULL);
     return 0;
 }
 
-/* the main thread: a game together that was begun out of the menu ends when its player is back there, or when a guest has had no host for a minute */
+/* The main thread: a game together that was begun out of the menu ends when its player is back there, or when a guest has had no host for so long. (Till 0.9.84 it was a minute. A host whose game has fallen
+   starts it, opens it to the others and reads his level: that takes one longer than a minute) */
+#define LOOKS_FOR 300000
 static int g_left, g_played;            /* he has left the first menu since it was begun; he has been in a level */
 static void Ends(void)
 {
@@ -3743,7 +3922,7 @@ static void Ends(void)
     else if (g_left && MenuGather())
         /* (he has thought better of the hero he was making: the others still wait for him) */
         g_left = 0;
-    if (g_lost && state != 1 && (int)(GetTickCount() - g_lost) > 60000)
+    if (g_lost && state != 1 && (int)(GetTickCount() - g_lost) > LOOKS_FOR)
         NetEnd();
 }
 
@@ -3765,47 +3944,49 @@ static void Aside(void)
     {
         if (m->type < WIRE_OWN || m->type == SAY_LOOK || m->type == SAY_WHERE)
             Heard(m);
+        else if (m->type == SAY_GO && !m->from && m->size == sizeof g_host_goes)
+            memcpy(&g_host_goes, m->data, sizeof g_host_goes);
         free(m);
     }
     while (WireShotHear(&from, bytes, sizeof bytes) > 0)
         ;
 }
 
-/* a game together does not stand still: the menu of one of them (0x499860 — how many ask for a pause) stops nobody's world, his own neither. What is taken away here is given back when it
-   is asked for no more, or when he is alone again. While a level goes away and another comes the game waits as it always does */
+/* what stops the world for one who plays alone: the menu of the level, when it is shown (0x4F0170: +0x79), and the black after a defeat (0x4F0690: 2) */
+static int Paused(void)
+{
+    const BYTE *menu = PTRAT(GAME(0x4F0170), 0);
+    return (menu && menu[0x79]) + (U32AT(GAME(0x4F0690), 0) == 2);
+}
+
+/* A game together does not stand still: the menu of one of them (0x499860 — how many ask for a pause) stops nobody's world, his own neither; only while the others are waited for all of it stands. While a level goes
+   away and another comes the game waits as it always does.
+   The number is this module's as long as they play together. Till 0.9.84 it was kept in mind how many pauses had been taken away, to give them back afterwards. But the game takes back its own only «if there is any»
+   (the picture of loading, 0x127B00), and it had none left: with every level one stayed behind. SEEN: the host was gone, a guest was alone in his level, and his world stood still for good */
 static char Goes(void *data)
 {
-    static int taken, stands;
     volatile int *asked = (volatile int *)GAME(0x499860);
-    int i, together = 0, waits;
+    int i, together = 0, here = *(volatile DWORD *)GAME(IN_LEVEL) == 3 && !LevelGoes();
     (void)data;
     Ends();
     Aside();
     for (i = 0; i < MAX_PLAYERS; i++)
         together |= i != WireMe() && WireHere(i);
-    /* (one of those who ask is this module, while the others are waited for) */
-    waits = together && g_scene && *(volatile DWORD *)GAME(IN_LEVEL) == 3 && Waits();
-    if (waits != stands)
-        *asked += waits - stands;
-    stands = waits;
-    if (together && g_scene && *(volatile DWORD *)GAME(IN_LEVEL))
+    if (together && g_scene && here)
     {
-        if (*asked > stands)
-        {
-            taken += *asked - stands;
-            *asked = stands;
-        }
-        else if (*asked < stands && taken > 0)
-        {
-            int back = stands - *asked < taken ? stands - *asked : taken;
-            taken -= back;
-            *asked += back;
-        }
+        *asked = Waits();
+        g_held = 1;
+        ThingsSeen();
     }
-    else if (taken > 0)
+    else if (!together)
     {
-        *asked += taken;
-        taken = 0;
+        /* (in the middle of a way between levels the number is the game's: it sets its pause itself and takes it back as the next one is whole) */
+        if (g_held && here)
+        {
+            *asked = Paused();
+            Log("net alone again, pauses %d", *asked);
+        }
+        g_held = 0;
     }
     ((QueueFn)GAME(0x1A890))(GAME(MAIN_QUEUE), Goes, NULL);
     return 0;
@@ -3896,7 +4077,6 @@ int NetOffered(int *port, int *most)
 
 /* What of the game's a game together leads away; 1 — it is done. Everything of it or nothing: two games of which one part does not go round are two games that fall apart (SEEN: 0.9.79 and 0.9.80 had
    no things, no chests and no doors in common, and said so only in the log) */
-static int g_broken;
 int NetBroken(void) { return g_broken; }
 
 static int Hooks(void)

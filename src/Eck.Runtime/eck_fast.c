@@ -984,20 +984,21 @@ static BOOL APIENTRY OnSwapBuffers(HDC dc)
 static DWORD WINAPI Leader(LPVOID param)
 {
     HMODULE gl;
-    int i, on;
+    ULONGLONG since = GetTickCount64();
+    int there, on;
     (void)param;
     /* the game fills its table when its window is made */
-    for (i = 0; i < 3000; i++)
+    for (;;)
     {
-        int there = 1;
+        there = 1;
 #define THERE(type, name, at, args) there &= PTRAT(GAME(at), 0) != NULL;
         TABLE(THERE)
         USED(THERE)
-        if (there)
+        if (there || GetTickCount64() - since > COMES_UP)
             break;
         Sleep(10);
     }
-    if (i == 3000 || (gl = GetModuleHandleW(L"opengl32.dll")) == NULL)
+    if (!there || (gl = GetModuleHandleW(L"opengl32.dll")) == NULL)
     {
         Log("fast off reason=no-functions");
         return 0;

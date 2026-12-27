@@ -196,7 +196,14 @@ static struct
     int next;                           /* the window that opens when it has closed */
     int seen;                           /* what was seen last: when it is another, the window is painted anew */
     int was_in;
+    int pictures;                       /* drawn with it, up to two */
+    DWORD shown;                        /* the moment of the last of these */
 } g_win;
+
+/* Whoever presses a word of the first menu twice has his second press in the window that has come up under the mouse meanwhile. SEEN: «Network game» pressed twice, and he was on his way into the game he had been in last,
+   for its line stands where the word had stood */
+#define TWICE 700
+static int JustShown(void) { return g_win.pictures < 2 || GetTickCount() - g_win.shown < TWICE; }
 static struct { int on, asks; const char *title; char text[1500]; } g_after;      /* what is said over the window that opens next */
 static BYTE g_class[0x200];
 static BYTE g_rows[24][ROW];
@@ -749,7 +756,7 @@ static char Offered(void *data)
 static void OnTile(BYTE *row)
 {
     int i = RowNumber(row) - F_TILES;
-    if (!g_win.box && g_win.page == FIND && i >= 0 && i < TILES)
+    if (!g_win.box && g_win.page == FIND && i >= 0 && i < TILES && !JustShown())
         Mainly(Offered, (void *)(LONG_PTR)i);
 }
 
@@ -786,7 +793,7 @@ static void Tiles(void)
 static void OnMod(BYTE *row)
 {
     int i = RowNumber(row) - M_TILES;
-    if (g_win.box || g_checks || g_win.page != MODS || i < 0 || i >= MODS_SHOWN || !ModAt(g_win.first + i))
+    if (g_win.box || g_checks || g_win.page != MODS || i < 0 || i >= MODS_SHOWN || !ModAt(g_win.first + i) || JustShown())
         return;
     if (NetOn() && !strcmp(ModAt(g_win.first + i)->feature, "network"))
         Says(W(W_MODS_TITLE), "%s", W(W_PLAYING));
@@ -1007,6 +1014,7 @@ static void Open(BYTE *menu, int page)
         Off(G_ON_WITH, !NetHosts() || !MenuAble(menu, 2));
     }
     FormShow(form, first);
+    g_win.pictures = 0;
     MenuCover(menu);
     Log("menu window %d at %d %d size %d %d unit %d", page, I32AT(form, 0x20), I32AT(form, 0x24), I32AT(form, 0x28), I32AT(form, 0x2C), I32AT(GAME(UNIT), 0));
     if (!g_watched)
@@ -1153,6 +1161,12 @@ static void Reads(void)
 static char Watch(void *data)
 {
     (void)data;
+    /* (a busy computer draws one in seconds, and what was pressed before he saw the window is heard only then) */
+    if (g_win.form && g_win.pictures < 2)
+    {
+        g_win.pictures++;
+        g_win.shown = GetTickCount();
+    }
     __try
     {
         if (g_checks)

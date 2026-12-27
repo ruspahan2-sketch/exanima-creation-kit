@@ -49,7 +49,7 @@ Walls, floors and ground have brushes of their own; all keys are listed under **
 
 ## Play together
 
-With the mod **Multiplayer** the main menu of a copy has a network game for up to four players: one creates it and tells the others the address, they join. Everybody needs the same mods, but the kit's own three do not count; players without mods play with players without mods. Over the internet the host has to open the port in the router, or everybody joins one virtual network. So far it has been tried only on one computer.
+With the mod **Multiplayer** the main menu of a copy has a network game for up to four players: one creates it and tells the others the address, they join. Everybody needs the same mods, but the kit's own three do not count; players without mods play with players without mods. Over the internet the host has to open the port in the router, or everybody joins one virtual network. If the host's game closes, the others play on and look for it for five minutes: start it again, choose "Host" and then "Continue", and they come back by themselves. Two people on two computers have played 0.9.80; what went wrong there has been mended since, and the versions after it have been tried on one computer only.
 
 ## If something goes wrong
 

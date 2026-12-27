@@ -103,7 +103,23 @@ Message *WireHear(void)
     return m;
 }
 
-int WireMe(void) { return g_me; }
+/* The thread of the world while it does its work before a step: the connection may go meanwhile (in the thread of the wire), but for that thread its place is what it was till it is done. SEEN: a host went in that very
+   moment, and one of his guests looked for the roles of the player at the place -1 */
+static volatile DWORD g_holds;
+static int g_held;
+
+int WireMe(void)
+{
+    int me = g_me;
+    return me < 0 && g_holds && g_holds == GetCurrentThreadId() ? g_held : me;
+}
+
+void WireHolds(int on)
+{
+    if (on)
+        g_held = g_me;
+    g_holds = on ? GetCurrentThreadId() : 0;
+}
 void WirePatience(int once) { g_once = once; }
 
 int WireState(int *tries)
@@ -423,17 +439,29 @@ static void ShotIn(int from, const BYTE *data, int size)
 
 int WireShotHear(int *from, BYTE *out, int most)
 {
-    LONG at = g_shot_out;
-    int size;
     /* (a game that has just ended may have put the end before the beginning) */
-    if (!g_shots || g_shot_in - at <= 0)
-        return 0;
-    size = g_shots[at & (SHOTS - 1)].size;
-    *from = g_shots[at & (SHOTS - 1)].from;
-    if (size <= most)
-        memcpy(out, g_shots[at & (SHOTS - 1)].data, size);
-    InterlockedIncrement(&g_shot_out);
-    return size <= most ? size : 0;
+    while (g_shots && g_shot_in - g_shot_out > 0)
+    {
+        LONG at = g_shot_out;
+        int size = g_shots[at & (SHOTS - 1)].size;
+        *from = g_shots[at & (SHOTS - 1)].from;
+        if (size > 0 && size <= most)
+            memcpy(out, g_shots[at & (SHOTS - 1)].data, size);
+        InterlockedIncrement(&g_shot_out);
+        if (size > 0 && size <= most)
+            return size;
+    }
+    return 0;
+}
+
+/* the thread of the wire: those of this player that wait to be heard are worth nothing any more */
+void WireShotsOff(int from)
+{
+    LONG at;
+    if (g_shots)
+        for (at = g_shot_out; g_shot_in - at > 0; at++)
+            if (g_shots[at & (SHOTS - 1)].from == from)
+                g_shots[at & (SHOTS - 1)].size = 0;
 }
 
 static void ShotOut(Peer *p, int from, const void *data, int size)
@@ -807,7 +835,11 @@ static int Runs(void)
 {
     HANDLE t = CreateThread(NULL, 0, Works, (LPVOID)(LONG_PTR)g_session, 0, NULL);
     if (t)
+    {
+        /* (it sleeps nearly all the time, and what comes and goes must not wait its turn behind whatever else takes the processor) */
+        SetThreadPriority(t, THREAD_PRIORITY_HIGHEST);
         CloseHandle(t);
+    }
     return t != NULL;
 }
 

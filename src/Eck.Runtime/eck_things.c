@@ -62,6 +62,9 @@ static const Site Places[] = {
     {"Fixed", 0x116E50, 24, "48 8D 64 24 D8 48 89 C8 48 8B 88 60 01 00 00 81 61 08 FA F7 FF FF 48 8B"},
     {"Loose", 0x116EB0, 24, "48 8D 64 24 D8 48 89 C8 48 8B 90 60 01 00 00 8B 8A B8 04 00 00 89 4A 54"},
     {"SceneLock", 0x1A410, 22, "48 8D 64 24 D8 48 89 C8 48 8D 48 08 E8 4F 6F FE FF 90 48 8D 64 24"},
+    {"ObjectGoes", 0x8AAF0, 24, "53 57 56 41 54 48 8D A4 24 78 FF FF FF 48 89 CB 0F 28 C1 4C 8B 63 18 4C"},
+    {"PoseOfCorners", 0x7ECD0, 24, "53 B8 FF FF FF FF 66 90 83 C0 01 41 BA FF FF FF FF 0F 1F 80 00 00 00 00"},
+    {"SomebodyGoes", 0x17A100, 24, "55 48 89 E5 48 8D 64 24 B0 48 89 4D F0 F3 0F 11 4D F8 90 F3 0F 10 45 F8"},
     {"SceneUnlock", 0x1A430, 22, "48 8D 64 24 D8 48 89 C8 48 8D 48 08 E8 3F 6F FE FF 90 48 8D 64 24"},
 };
 
@@ -201,9 +204,13 @@ static DWORD LooksOf(const BYTE *body)
     return 0;
 }
 
+/* Boards and rubble that are a part of the building, a chest that stands in it for good: such a body is in no world, and what it says of its place is nought or left over from the save (SEEN: 351 of the 6936 of
+   exanima02, the same ones in every story). The object says where it is */
+static const BYTE *PlaceOf(const BYTE *body) { return PTRAT(body, 0x4D0) ? body + 0x2C4 : PTRAT(body, 0x18) + 0x64; }
+
 static void PoseOf(const BYTE *body, float place[3], float turned[4])
 {
-    memcpy(place, body + 0x2C4, 12);
+    memcpy(place, PlaceOf(body), 12);
     OfRows((const float *)(body + 0x2A0), turned);
 }
 
@@ -259,7 +266,7 @@ static void Walk(BYTE *node, int depth, int of)
         /* (a number of the save's own is another in every copy) */
         number = number & 0xC0000000 ? 0x80000000 : number;
         f->key = Hash(Hash(Hash(2166136261u, node + 0x140, 16), &number, 4), &kind, 4);
-        memcpy(f->place, body + 0x2C4, 12);
+        memcpy(f->place, PlaceOf(body), 12);
     }
     for (i = 0; i <= n && n < 100000 && depth < 10; i++)
     {
@@ -434,6 +441,7 @@ static int Told(int from, const Word_ *w, DWORD time, int last)
     }
     t->turn = w->turn;
     t->grip = w->marks & 3;
+    t->puts = 0;
     t->heard = GetTickCount();
     GetTurn(w->turned, turned);
     k = TrackOf(t);
@@ -762,6 +770,9 @@ static void Leaves(BYTE *node, int depth, int tell)
         t->body = NULL;
         if (tell)
             Add(HAS_GONE, node, body, NULL, 0, t->id);
+        /* (the mouse has put it into a bag) */
+        if (tell && t->mine == IN_HAND && SIM_NOW() - t->touched <= HELD_ON)
+            StoresTook(0, t->id, U32AT(node, 0x180), U32AT(node, 0x184));
         tell = 0;
     }
     for (i = 0; i <= n && n < 1000 && depth < 6; i++)
@@ -1146,6 +1157,25 @@ static char Renumber(void *data)
     return 0;
 }
 
+/* the main thread: the record of one who has lost a thing out of his hand forgets it, as after a fall (FUN_100156480), or it would be found on him once more. (He may have gone since) */
+typedef struct { int from, of; DWORD id; } Loser;
+static char Loses(void *data)
+{
+    Loser *l = (Loser *)data;
+    __try
+    {
+        BYTE *who = g_ready ? NetBody(l->from, l->of, l->id) : NULL;
+        if (who)
+            ((JobFn)GAME(0x1368F0))(who);
+    }
+    __except (EXCEPTION_EXECUTE_HANDLER)
+    {
+        Log("things fault loses");
+    }
+    free(l);
+    return 0;
+}
+
 static void HeardNew(int from, const BYTE *data, int size)
 {
     const New *m = (const New *)data;
@@ -1202,8 +1232,14 @@ static void HeardNew(int from, const BYTE *data, int size)
         }
     if (held)
     {
-        /* his record forgets it, as after a fall (FUN_100156480): else it would be found on him once more */
-        Later((JobFn)GAME(0x1368F0), who);
+        Loser *l = (Loser *)malloc(sizeof *l);
+        if (l)
+        {
+            l->from = from;
+            l->of = m->of;
+            l->id = m->who;
+            Later(Loses, l);
+        }
         Comes(held, m->w.id);
         PoseOf(held, t->from, t->from_turn);
         t->blend = 12;
@@ -1221,10 +1257,29 @@ static void HeardNew(int from, const BYTE *data, int size)
 #define PUT_AT_ONCE 120
 static WORD g_put[MOST_THINGS], g_putting[PUT_AT_ONCE];
 static int g_put_count, g_put_next, g_putting_count, g_put_age;
+/* (What is put where this player stands would throw him down. It is as air to him till he has gone out of it) */
+#define ROUND_HIM 16
+static WORD g_round[ROUND_HIM];
+static int g_round_count;
+
+static int RoundHim(const Thing *t)
+{
+    const BYTE *me = NetMine();
+    return me && BodyAt(t->body, (const float *)(me + 0xADC));
+}
 
 static void Puts(void)
 {
     int i;
+    for (i = g_round_count - 1; i >= 0; i--)
+    {
+        Thing *t = &g_things[g_round[i]];
+        if (t->body && !(t->marks & M_THIN) && RoundHim(t))
+            continue;
+        if (t->body && !(t->marks & M_THIN))
+            Marked(t->body, NO_TOUCH, 0, 0);
+        g_round[i] = g_round[--g_round_count];
+    }
     if (g_putting_count)
     {
         if (++g_put_age < 4)
@@ -1235,7 +1290,13 @@ static void Puts(void)
             BYTE *root = t->body ? PTRAT(t->body, 0x420) : NULL;
             if (!t->body)
                 continue;
-            if (!(t->marks & M_THIN))
+            if (!(t->marks & M_THIN) && g_round_count < ROUND_HIM && RoundHim(t))
+            {
+                g_round[g_round_count++] = g_putting[i];
+                if (NetTell())
+                    Log("things %X is put where he stands", t->id);
+            }
+            else if (!(t->marks & M_THIN))
                 Marked(t->body, NO_TOUCH, 0, 0);
             if (t->by != g_me && t->grip == LEFT)
                 ((void (*)(BYTE *, int))GAME(0x8AF20))(root ? root : t->body, 1000);
@@ -1256,6 +1317,128 @@ static void Puts(void)
         g_put_count = g_put_next = 0;
 }
 
+/* a guest: nobody says any more where they are, or everything is told anew. What somebody held in the air comes down, and what was just being put where it is to stand touches the others again. (Till 0.9.84 it was left as it
+   was: a crate that the host had in his hand as his game fell went through the floor of a guest's level) */
+static void Solid(void)
+{
+    int i;
+    for (i = 0; i < g_putting_count; i++)
+    {
+        Thing *t = &g_things[g_putting[i]];
+        if (t->body && !(t->marks & M_THIN))
+            Marked(t->body, NO_TOUCH, 0, 0);
+    }
+    for (i = 0; i < g_round_count; i++)
+        if (g_things[g_round[i]].body)
+            Marked(g_things[g_round[i]].body, NO_TOUCH, 0, 0);
+    g_put_count = g_put_next = g_putting_count = g_round_count = 0;
+    for (i = 0; i < g_count; i++)
+    {
+        Thing *t = &g_things[i];
+        if (!t->body || t->by == g_me || (t->grip == LEFT && !(t->marks & M_THIN)))
+            continue;
+        if (t->marks & M_THIN)
+            Marked(t->body, NO_TOUCH, 0, 0);
+        t->marks &= ~M_THIN;
+        t->grip = LEFT;
+        Wake(t->body, 60);
+    }
+}
+
+/* What is seen of a thing takes the pose of its body once a picture, and only for so long as the body is awake (FUN_10008b850 calls FUN_10008aaf0 for it). One that was put somewhere and went to rest again between two
+   pictures is there for whoever touches it, and is seen where it was before, for good. SEEN: three played together, the first pictures of the level were long ones, and 105 and 150 things of two guests stood where the
+   host had them and were seen elsewhere; the same waits for whoever has a slow computer or has left the window for a while. Nobody looked till 0.9.84. So the main thread goes through what is at rest, some at each
+   picture, and has the game draw such a one anew */
+#define SEEN_AT_ONCE 100
+
+static int Apart(const BYTE *a, const BYTE *b)
+{
+    int i;
+    for (i = 0; i < 12; i++)
+        if (!(fabsf(F32AT(a, i * 4) - F32AT(b, i * 4)) < (i < 9 ? 0.01f : 0.5f)))
+            return 1;
+    return 0;
+}
+
+/* its own object first, then those of the bodies that hang on it: an object keeps its place by the one it hangs on. (0x17A100 — the same for one who is somebody, and the place of his eyes) */
+static int Draws(BYTE *body, int depth)
+{
+    int n = (int)U32AT(body, 0x430), i, drawn = 0;
+    BYTE *draw = PTRAT(PTRAT(body, 0), 0x110);
+    if ((draw == GAME(0x8AAF0) || draw == GAME(0x17A100)) && PTRAT(body, 0x18) && PTRAT(body, 0x4D0) && (U32AT(body, 8) & 5) == 1 && !Nowhere((const float *)(body + 0x2C4)))
+    {
+        /* (it is drawn by its corners of a step ago: those have to say the same as its pose) */
+        float pose[12];
+        ((void (*)(float *, const BYTE *, const BYTE *))GAME(0x7ECD0))(pose, body + 0x120, body + 0xB0);
+        if (!Apart((const BYTE *)pose, body + 0x2A0))
+        {
+            ((void (*)(BYTE *, float))draw)(body, 1.0f);
+            drawn = 1;
+        }
+    }
+    for (i = 0; i < n && depth < 8; i++)
+        drawn += Draws(PTRAT(PTRAT(body, 0x438), i * 8), depth + 1);
+    return drawn;
+}
+
+/* The next one of those who are here: the parts of whoever lies go to rest one by one. SEEN: a dead man was put where the host has him, eighteen metres off, and one of his feet stayed behind for the eye */
+static int LiesSeen(void)
+{
+    static int at;
+    BYTE *me = NetMine(), *level = me ? PTRAT(me, 0x10E8) : NULL, **all = level ? (BYTE **)PTRAT(level, 0x110) : NULL, *who, **parts;
+    int n = all ? (int)U32AT(level, 0x10C) : 0, i, count;
+    if (n <= 0 || n > 4096)
+        return 0;
+    if (++at >= n)
+        at = 0;
+    who = all[at];
+    if (!who || PTRAT(who, 0) != GAME(0x31B4C8) || (U32AT(who, 8) & 0x80000) || !PTRAT(who, 0x4D0))
+        return 0;
+    count = (int)U32AT(who, 0x910);
+    parts = (BYTE **)PTRAT(who, 0x918);
+    for (i = 0; parts && i < count && i < 64; i++)
+        if (parts[i] && (U32AT(parts[i], 8) & 5) == 1 && PTRAT(parts[i], 0x18) && !Nowhere((const float *)(parts[i] + 0x2C4)) && Apart(PTRAT(parts[i], 0x18) + 0x40, parts[i] + 0x2A0))
+            return Draws(who, 0);
+    return 0;
+}
+
+/* the main thread, each picture while they are together in a level */
+void ThingsSeen(void)
+{
+    static int at, drawn;
+    BYTE *lock = PTRAT(GAME(0x49C1F0), 0);
+    int n;
+    if (!g_ready || !lock)
+        return;
+    ((void (*)(BYTE *))GAME(0x1A410))(lock);
+    __try
+    {
+        for (n = 0; n < SEEN_AT_ONCE && n < g_count; n++)
+        {
+            BYTE *body, *root;
+            int kind;
+            if (++at >= g_count)
+            {
+                if (drawn && NetTell())
+                    Log("things %d were seen where they are not", drawn);
+                at = drawn = 0;
+            }
+            body = g_things[at].body;
+            kind = body ? KindOf(body) : 0;
+            if (!kind || kind == A_PART || (U32AT(body, 8) & 5) != 1 || !PTRAT(body, 0x18) || !PTRAT(body, 0x4D0) || Nowhere((const float *)(body + 0x2C4)) || !Apart(PTRAT(body, 0x18) + 0x40, body + 0x2A0))
+                continue;
+            root = PTRAT(body, 0x420);
+            drawn += Draws(root ? root : body, 0);
+        }
+        drawn += LiesSeen();
+    }
+    __except (EXCEPTION_EXECUTE_HANDLER)
+    {
+        Log("things fault seen");
+    }
+    ((void (*)(BYTE *))GAME(0x1A430))(lock);
+}
+
 /* What lies still and is another's has to lie where he has it, whatever has become of a word on its way: all of them are looked through, a few at a step, and what does not is put there again */
 static void Audit(void)
 {
@@ -1266,7 +1449,7 @@ static void Audit(void)
     for (n = 0; n < 24 && g_count; n++)
     {
         Thing *t;
-        float place[3], turned[4], dot = 0, near_;
+        float place[3], turned[4], dot = 0, far_ = 0;
         int k;
         if (++at >= g_count)
         {
@@ -1283,13 +1466,16 @@ static void Audit(void)
         PoseOf(t->body, place, turned);
         for (k = 0; k < 4; k++)
             dot += turned[k] * t->turned[k];
-        /* (among others that lie as close as here it is pushed off its place a little however often it is put there) */
-        near_ = t->puts ? 4.0f : 1.0f;
-        if (fabsf(place[0] - t->place[0]) < near_ && fabsf(place[1] - t->place[1]) < near_ && fabsf(place[2] - t->place[2]) < near_ && fabsf(dot) > (t->puts ? 0.999f : 0.9999f))
+        for (k = 0; k < 3; k++)
+            far_ = max(far_, fabsf(place[k] - t->place[k]));
+        if (far_ < 1 && fabsf(dot) > 0.9999f)
         {
             t->puts = 0;
             continue;
         }
+        /* (among others that lie as close as here it is pushed off its place a little however often it is put there: once is enough. Till 0.9.84 it was put there again every thirteen seconds, and twitched) */
+        if (t->puts && far_ < 4 && fabsf(dot) > 0.999f)
+            continue;
         if (++t->puts == 5)
         {
             BYTE *b = t->body, *root = PTRAT(b, 0x420), *up = PTRAT(b, 0x428);
@@ -1352,7 +1538,7 @@ static void Clear(void)
     for (i = 0; i < TRACKS; i++)
         g_tracks[i].thing = -1;
     memset(g_clock, 0, sizeof g_clock);
-    g_put_count = g_put_next = g_putting_count = 0;
+    g_put_count = g_put_next = g_putting_count = g_round_count = 0;
     EnterCriticalSection(&g_event_lock);
     g_event_count = g_leaving_count = 0;
     LeaveCriticalSection(&g_event_lock);
@@ -1509,6 +1695,7 @@ static void All(const BYTE *data, int size)
     memcpy(&tag, data + 4, 4);
     if (n < 0 || n > MOST_THINGS - MOST_NEW || size != 8 + n * (int)sizeof *e)
         return;
+    Solid();
     Clear();
     Look(g_scene);
     used = (BYTE *)calloc(1, g_found_count + 1);
@@ -1562,7 +1749,7 @@ static void All(const BYTE *data, int size)
             dot += turned[k] * t->turned[k];
         if (e[i].w.marks & (M_THIN | M_FIXED))
             Marks(t, e[i].w.marks);
-        if (Nowhere(t->place))
+        if (Nowhere(t->place) || !PTRAT(t->body, 0x4D0))
             continue;
         if (fabsf(place[0] - t->place[0]) > 0.3f || fabsf(place[1] - t->place[1]) > 0.3f || fabsf(place[2] - t->place[2]) > 0.3f || fabsf(dot) < 0.99999f)
         {
@@ -1635,6 +1822,8 @@ void ThingsHeard(int from, int type, const BYTE *data, int size)
             t = Numbered(id);
             if (t && t->body)
                 Away(t);
+            else if (t)
+                StoresBoth(from, id);
             if (NetTell())
                 Log("things %X of %d gone", id, from);
         }
@@ -1668,7 +1857,12 @@ void ThingsGone(int place)
     memset(&g_clock[place], 0, sizeof g_clock[place]);
     g_asked[place] = 0;
     if (place == 0 && g_me > 0)
-        InterlockedExchange(&g_ready, 0);       /* the host has gone: everybody's things are his own */
+    {
+        /* the host has gone: everybody's things are his own */
+        if (g_ready)
+            Solid();
+        InterlockedExchange(&g_ready, 0);
+    }
     for (i = 0; i < g_count && place != g_me; i++)
         if (g_things[i].by == place && place)
         {
@@ -1741,8 +1935,8 @@ static void Dump(void)
         BYTE *b = t->body;
         fprintf(f, "%d\t%X\t%.16s\t%d\t%d\t%d\t%d\t%.1f\t%.1f\t%.1f", i, t->id, b ? (char *)PTRAT(b, 0x18) + 0x140 : "-", t->kind, t->by, t->turn, t->grip, t->place[0], t->place[1], t->place[2]);
         if (b)
-            fprintf(f, "\t%.1f\t%.1f\t%.1f\t%.1f\t%.1f\t%.1f\t%X\t%X\t%X\t%d", F32AT(b, 0x2C4), F32AT(b, 0x2C8), F32AT(b, 0x2CC), F32AT(b, 0xF0), F32AT(b, 0xF4), F32AT(b, 0xF8), U32AT(b, 8), U32AT(b, 0xC),
-                U32AT(PTRAT(b, 0x18), 0x180), U32AT(b, 0x14));
+            fprintf(f, "\t%.1f\t%.1f\t%.1f\t%.1f\t%.1f\t%.1f\t%X\t%X\t%X\t%d\t%llX\t%d\t%.1f\t%.1f\t%.1f", F32AT(b, 0x2C4), F32AT(b, 0x2C8), F32AT(b, 0x2CC), F32AT(b, 0xF0), F32AT(b, 0xF4), F32AT(b, 0xF8), U32AT(b, 8), U32AT(b, 0xC),
+                U32AT(PTRAT(b, 0x18), 0x180), U32AT(b, 0x14), (unsigned long long)(ULONG_PTR)b, PTRAT(b, 0x4D0) != NULL, F32AT(PTRAT(b, 0x18), 0x64), F32AT(PTRAT(b, 0x18), 0x68), F32AT(PTRAT(b, 0x18), 0x6C));
         fprintf(f, "\n");
     }
     fclose(f);

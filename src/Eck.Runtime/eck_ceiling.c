@@ -740,8 +740,8 @@ static char GroundRead(void *name)
     BYTE *graph = g_built.graph;
     int i;
     g_built.graph = NULL;
-    /* (the first level may come while the module still begins) */
-    for (i = 0; i < 300 && g_ready == 1; i++)
+    /* (the first level may come while the module still begins: on a computer that has much else to do that takes long) */
+    for (i = 0; i < 1500 && g_ready == 1; i++)
         Sleep(10);
     if (g_ready != 2 || !graph)
         return ground;

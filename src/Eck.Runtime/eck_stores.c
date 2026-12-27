@@ -18,6 +18,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "eck_net.h"
+#include "eck_mend.h"
 
 #define MOST_HOLDERS 1024
 #define MOST_ROWS 400
@@ -94,6 +95,41 @@ void Later(JobFn fn, void *data)
     LeaveCriticalSection(&g_jobs);
 }
 
+static Job *Next(void)
+{
+    Job *j;
+    EnterCriticalSection(&g_jobs);
+    j = g_first;
+    if (j)
+    {
+        g_first = j->next;
+        if (!g_first)
+            g_last = &g_first;
+        g_job_count--;
+    }
+    LeaveCriticalSection(&g_jobs);
+    return j;
+}
+
+/* the main thread: the level goes. Those that are there now, each once, however long it takes */
+void LaterAll(void)
+{
+    LONG n = g_job_count;
+    Job *j;
+    while (n-- > 0 && (j = Next()) != NULL)
+    {
+        __try
+        {
+            j->fn(j->data);
+        }
+        __except (EXCEPTION_EXECUTE_HANDLER)
+        {
+            Log("stores fault the last jobs");
+        }
+        free(j);
+    }
+}
+
 static char Pump(void *data)
 {
     LARGE_INTEGER began, now, second;
@@ -106,17 +142,7 @@ static char Pump(void *data)
     /* (what puts itself there again waits for the next frame) */
     while (n-- > 0)
     {
-        Job *j;
-        EnterCriticalSection(&g_jobs);
-        j = g_first;
-        if (j)
-        {
-            g_first = j->next;
-            if (!g_first)
-                g_last = &g_first;
-            g_job_count--;
-        }
-        LeaveCriticalSection(&g_jobs);
+        Job *j = Next();
         if (!j)
             break;
         j->fn(j->data);
@@ -215,14 +241,20 @@ static int Deleting(void)
     return Elapsed(now, since) < 300;
 }
 
-int WorkerIdle(void) { return !Busy() && !Deleting(); }
+int WorkerFree(void) { return !Busy() && !Deleting(); }
+int WorkerIdle(void) { return !LevelGoes() && WorkerFree(); }
 
 /* 1 — an object may leave the scene: the worker has nothing to do, and the thread that finds how the light falls (0x56B2C0; +0x58: 2 — it waits; +0x48 — how many objects it goes through)
    does not go through them (SEEN: it read an object that was no more). For the main thread, which gives both their work */
 int LeavesNow(void)
 {
     BYTE *light = PTRAT(GAME(0x56B2C0), 0);
-    return !Busy() && (!light || ((U32AT(light, 0x58) & 2) && !U32AT(light, 0x48)));
+    if (Busy())
+        return 0;
+    if (!light || ((U32AT(light, 0x58) & 2) && !U32AT(light, 0x48)))
+        return 1;
+    LightHurries();
+    return 0;
 }
 
 /* (the game sets the place while it begins: this is called when there is a level) */
@@ -911,6 +943,60 @@ static int Same(const Row *a, const Row *b) { return a->where == b->where && a->
 
 static const char *const Names[] = {"", "player", "body", "", "", "", "", "", "", "chest"};      /* by OF_… */
 
+/* ------------------------------------------------------------------ two hands, one thing */
+
+/* What this player has taken himself a moment ago: out of a chest, off somebody, up from the floor (of — 0, id — the number of the thing in the level). Every word goes by the host, so nobody hears of a thing going who
+   was told before that it had gone: when such a word finds the thing gone by this player's own hand, two have taken it at the same moment, each in his own game, and both have it. The one whose place comes first keeps
+   it, the other gives it back at once. (SEEN: two guests took one pair of boots, the first put them away again before the slow look — Twice — was through, and there were two pairs) */
+typedef struct { int of, looked; DWORD id, number, marks, when; } Taking;
+static Taking g_takings[32], g_owed[16];
+static unsigned g_taking, g_owing;
+
+void StoresTook(int of, DWORD id, DWORD number, DWORD marks)
+{
+    Taking t;
+    memset(&t, 0, sizeof t);
+    t.of = of;
+    t.id = id;
+    t.number = number;
+    t.marks = marks;
+    t.when = GetTickCount() | 1;
+    EnterCriticalSection(&g_jobs);
+    g_takings[g_taking++ % 32] = t;
+    LeaveCriticalSection(&g_jobs);
+}
+
+/* the main thread: another has taken what is not there any more. number: 0 — whatever it was */
+static void BothTook(int from, int of, DWORD id, DWORD number)
+{
+    int i, found = -1;
+    if (from < 0 || from >= WireMe())
+        return;
+    EnterCriticalSection(&g_jobs);
+    for (i = 0; i < 32; i++)
+        if (g_takings[i].when && g_takings[i].of == of && g_takings[i].id == id && (!number || g_takings[i].number == number) && Elapsed(GetTickCount(), g_takings[i].when) < 20000)
+            found = i;
+    if (found >= 0)
+    {
+        g_owed[g_owing++ % 16] = g_takings[found];
+        g_takings[found].when = 0;
+    }
+    LeaveCriticalSection(&g_jobs);
+    if (found < 0)
+        return;
+    Log("stores %X of %d %X: %d has taken it too, it stays there", g_takings[found].number, of, id, from);
+    NetSay("first", WireName(from));
+}
+
+static char BothUp(void *data)
+{
+    BothTook((int)((ULONG_PTR)data >> 16), 0, (DWORD)((ULONG_PTR)data & 0xFFFF), 0);
+    return 0;
+}
+
+/* the world's thread: another has taken up a thing of the level that has gone from here already */
+void StoresBoth(int from, WORD id) { Later(BothUp, (void *)((ULONG_PTR)from << 16 | id)); }
+
 /* what is another here than everybody knows goes round, when it is this player's doing (his window was open), or what this copy counts */
 static void Changed(Holder *h, BYTE *who, int tell)
 {
@@ -959,6 +1045,15 @@ static void Changed(Holder *h, BYTE *who, int tell)
         return;
     if (worn)
         h->worn_told = at;
+    /* (what is only moved about on him goes and comes in the same words) */
+    for (i = 0; i < c && tell && !Mine(h->of, h->id); i++)
+        if (change[i].gone == GOES && change[i].where < HAND)
+        {
+            for (k = 0; k < c && (change[k].gone != COMES || change[k].number != change[i].number); k++)
+                ;
+            if (k == c)
+                StoresTook(h->of, h->id, change[i].number, change[i].marks);
+        }
     Known(h, now, n);
     if (tell && c <= MOST_ROWS)
     {
@@ -1045,6 +1140,46 @@ static void Twice(const Holder *own, BYTE *me)
     number = 0;
 }
 
+/* What this player has to give back is looked for among his things. (It may hang on the mouse still: then as soon as he has let it go; it may have gone on to somebody else: then it is not his to give) */
+static void GivesBack(BYTE *me)
+{
+    static Row rows[MOST_ROWS];
+    int k, i, j, n, best, most;
+    if (Dragging() || !WorkerIdle())
+        return;
+    for (k = 0; k < 16; k++)
+    {
+        Taking *o = &g_owed[k];
+        Holder *own = o->when ? HolderOf(OF_PLAYER, (DWORD)WireMe(), 1) : NULL;
+        int one = !(o->number & 0xC0000000);
+        if (!own)
+            continue;
+        Keeps(own, me, 1);
+        n = PersonRows(me, rows);
+        for (i = 0, best = -1, most = 0; i < n; i++)
+        {
+            int good = rows[i].number != o->number || (one && rows[i].where >= HAND) ? 0 : 1 + (rows[i].where == IN_BAG) * 2 + (rows[i].marks == o->marks) * 4;
+            if (good > most)
+            {
+                most = good;
+                best = i;
+            }
+        }
+        if (best < 0)
+        {
+            if (++o->looked > 6)
+                o->when = 0;
+            continue;
+        }
+        for (i = j = 0; i < n; i++)
+            if (one ? i != best : rows[i].number != o->number)
+                rows[j++] = rows[i];
+        o->when = 0;
+        Log("stores %X given back", o->number);
+        Refresh(OF_PLAYER, (DWORD)WireMe(), me, PersonGets(me, OF_PLAYER, (DWORD)WireMe(), rows, j));
+    }
+}
+
 /* every frame a few of the holders: the windows that are open or have just been closed four times a second, and what this copy counts once a second — its own player as often as a window */
 static char Look(void *data)
 {
@@ -1113,6 +1248,8 @@ static char Look(void *data)
                 h->lay = (U32AT(who, 0xDF4) & 0x800) != 0;
             }
         }
+        if (turn % 15 == 3 && me && WireMe() > 0)
+            GivesBack(me);
         if (turn % 30 == 7 && me && WireMe() > 0)
         {
             const Holder *own = HolderOf(OF_PLAYER, (DWORD)WireMe(), 0);
@@ -1191,7 +1328,7 @@ static int Out(Row *now, int had, int k)
 
 /* What has changed; how many there are now. come, went — so many have been put there, taken. What he holds is in the list of his bag as well, with a mark that it is not to be seen there. A thing with a number of its
    own is in his bag or on him, and if two have moved it at the same moment, it is where the last of them has put it. (SEEN: a companion took up a tool, and the others had it in his hand alone: his window did not show it) */
-static int Change(const Told *rows, int n, Row *now, int had, int *come, int *went)
+static int Change(const Told *rows, int n, Row *now, int had, int *come, int *went, const Head *of, int from)
 {
     int i, k;
     for (i = 0; i < n; i++)
@@ -1209,7 +1346,10 @@ static int Change(const Told *rows, int n, Row *now, int had, int *come, int *we
                 {
                     *went += now[k].where < HAND;
                     had = Out(now, had, k);
+                    most = 1;
                 }
+            if (!most)
+                BothTook(from, of->of, of->id, here);
             continue;
         }
         for (k = 0; k < had; k++)
@@ -1230,7 +1370,11 @@ static int Change(const Told *rows, int n, Row *now, int had, int *come, int *we
         if (r->gone == GOES)
         {
             if (best < 0)
+            {
+                if (here && !hand)
+                    BothTook(from, of->of, of->id, here);
                 continue;
+            }
             had = Out(now, had, best);
             *went += !hand;
             continue;
@@ -1280,7 +1424,7 @@ static void Gets(const Came *a)
     if (count < 0)
         return;
     memcpy(now, had, (size_t)count * sizeof *now);
-    count = h.whole ? Whole(rows, n, had, count, now) : Change(rows, n, now, count, &come, &went);
+    count = h.whole ? Whole(rows, n, had, count, now) : Change(rows, n, now, count, &come, &went, &h, a->from);
     if (count <= MOST_ROWS)
     {
         if (h.of == OF_STORE)
@@ -1296,6 +1440,8 @@ static void Gets(const Came *a)
         if (Mine(h.of, h.id) && come != went)
             NetGiven(a->from, come > went);
     }
+    if (WireMe() > 0 && (who = NetMine()) != NULL)
+        GivesBack(who);
     if (NetTell() > 1 || (NetTell() && !h.whole))
         Log("stores %s %X of %d: %s %d, now %d", Names[h.of], h.id, a->from, h.whole ? "all" : "changes", n, count);
 }
@@ -1319,7 +1465,7 @@ static char Drain(void *data)
         old = a->visit != g_visit;
         QueryPerformanceCounter(&now);
         /* (a thing on its way under the mouse is left alone: a little later) */
-        if (!old && (!g_going || !WorkerIdle() || (Dragging() && a->tries++ < 1000) || (now.QuadPart - began.QuadPart) * 1000 > second.QuadPart * 4))
+        if (!old && (!g_going || !WorkerFree() || (Dragging() && !LevelGoes() && a->tries++ < 1000) || (now.QuadPart - began.QuadPart) * 1000 > second.QuadPart * 4))
         {
             Later(Drain, data);
             return 0;
@@ -1453,6 +1599,8 @@ static char Clear(void *data)
     for (i = 0; i < g_holder_count; i++)
         free(g_holders[i].rows);
     g_holder_count = 0;
+    memset(g_takings, 0, sizeof g_takings);
+    memset(g_owed, 0, sizeof g_owed);
     g_level = (BYTE *)data;
     if (g_level && g_on)
     {

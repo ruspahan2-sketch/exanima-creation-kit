@@ -273,7 +273,7 @@ int AlarmCarries(BYTE *me)
     if (RoomThere(scene, at))
         LaidDown(me, at);
     else
-        StandBeside(me, at, 150);
+        StandBeside(me, at, 150, WireMe() * 3);
     return 1;
 }
 

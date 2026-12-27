@@ -21,6 +21,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "eck_game.h"
+#include "eck_mend.h"
 #include "eck_turns.h"
 #include "eck_sky.h"
 #include "eck_water.h"
@@ -53,6 +54,8 @@ static const Site Places[] = {
     {"Energy", 0x28F9E0, 24, "53 57 56 41 54 48 8D 64 24 B8 66 0F 7F 74 24 20 66 44 0F 7F 44 24 30 89"},
     {"Displace", 0x258110, 24, "53 57 56 41 54 48 8D 64 24 B8 66 0F 7F 74 24 20 66 44 0F 7F 44 24 30 89"},
     {"CanCast", 0x248FE0, 24, "83 B9 F4 0D 00 00 02 75 17 8B 81 18 10 00 00 83 E0 34 76 06 B8 FD FF FF"},
+    {"FarFromBox", 0x7A6D0, 24, "53 48 8D 64 24 B0 66 0F 7F 74 24 40 48 89 C8 48 89 D3 48 8B 10 48 89 54"},
+    {"PartOf", 0x1041B0, 24, "53 56 48 8D 64 24 C8 89 D3 48 8D 54 24 20 E8 ED FB FF FF 84 C0 75 05 31"},
     {"Motion", 0x179E40, 24, "53 57 56 41 54 48 8D 64 24 D8 48 89 CB 89 D6 44 89 C7 48 83 BB 30 12 00"},
     {"MotionEnd", 0x179DE0, 24, "53 48 8D 64 24 E0 48 89 CB 31 D2 48 C7 83 30 12 00 00 00 00 00 00 48 89"},
     {"Focus", 0x17A640, 32, "53 48 8D 64 24 E0 48 89 CB 0F 28 C1 F3 0F 10 8B 80 0D 00 00 F3 0F 58 C8 F3 0F 11 8B 80 0D 00 00"},
@@ -703,8 +706,10 @@ static char MainJob(void *data)
             /* as «Summon Demon» makes its demon (FUN_1002579d0): the character of the game's list of actors by its name, a number of its own in
                the base, the place, and the wish is given to the thread that makes characters */
             Run *r = (Run *)j->run;
-            BYTE *scene = SceneOf(j->who), *wish = ((BYTE *(*)(const char *))GAME(0x132430))(s->text);
+            BYTE *scene = SceneOf(j->who), *wish = LevelGoes() ? NULL : ((BYTE *(*)(const char *))GAME(0x132430))(s->text);
             float x, z;
+            if (LevelGoes())
+                break;
             if (!wish)
             {
                 Log("ability no actor %s", s->text ? s->text : "");
@@ -1080,6 +1085,72 @@ static int Taken(BYTE *who, const float at[3], float around)
     for (i = 0; i < n; i++)
         if (all[i] != who && fabsf(F32AT(all[i], 0xAE0) - at[1]) < 250 && Room(all[i], at) < around)
             return 1;
+    return 0;
+}
+
+/* 1 — whoever stood at this place would stand in this body of the physics: by the box round it (its middle +0x210, half its size +0x230, both as the body itself sees them). What lies flat on the floor is in
+   nobody's way */
+int BodyAt(const BYTE *body, const float at[3])
+{
+    const float *rows = (const float *)(body + 0x2A0), *mid = (const float *)(body + 0x210), *half = (const float *)(body + 0x230);
+    float x = F32AT(body, 0x250) - at[0], y = F32AT(body, 0x254) - at[1], z = F32AT(body, 0x258) - at[2], round_ = F32AT(body, 0x25C) + 35;
+    int high, k;
+    if (!(x * x + z * z < round_ * round_) || y > 185 + round_ || y < -round_)
+        return 0;
+    for (high = 55; high <= 145; high += 30)
+    {
+        x = at[0] - F32AT(body, 0x2C4);
+        y = at[1] + high - F32AT(body, 0x2C8);
+        z = at[2] - F32AT(body, 0x2CC);
+        for (k = 0; k < 3 && fabsf(x * rows[k * 3] + y * rows[k * 3 + 1] + z * rows[k * 3 + 2] - mid[k]) < half[k] + 35; k++)
+            ;
+        if (k == 3)
+            return 1;
+    }
+    return 0;
+}
+
+/* a barrel, a crate, a door stands there: the map of the ground knows only what is built. SEEN: the second guest to come into exanima02 was put into the barrel beside the entrance, was thrown down, and the crates flew */
+static int Filled(const BYTE *who, const float at[3])
+{
+    const BYTE *world = PTRAT(who, 0x4D0);
+    int n = world ? (int)U32AT(world, 0x60) : 0, i;
+    for (i = 0; i < n && n < 100000; i++)
+    {
+        const BYTE *body = PTRAT(PTRAT(world, 0x68), (size_t)i * 8);
+        /* (people are asked for by themselves: Taken) */
+        if (body && !(U32AT(body, 8) & 0x800) && PTRAT(body, 0) != GAME(0x31B688) && PTRAT(body, 0) != GAME(0x31B4C8) && BodyAt(body, at))
+            return 1;
+    }
+    return 0;
+}
+
+/* 1 — whoever was put there would stand in a way out of the level, or within what an alarm guards, or half a metre from it. The triggers of a room (FUN_1000aa540, in every step of a character): +0x290 how many, +0x298
+   they; of one of them the box from +0x20 on, +0x180 its number in the base, there +0x10: 0x100 — it is one, 0x20 — a way out, 2 — an alarm, 0x10 — a script. SEEN: a guest who came in beside the others crossed the
+   border of the way back, and all of them were led where they had come from */
+static int Leads(BYTE *scene, const BYTE *who, const float at[3])
+{
+    float hips[3];
+    const BYTE *rooms[2];
+    int r, i;
+    hips[0] = at[0];
+    hips[1] = at[1] + 100;
+    hips[2] = at[2];
+    rooms[0] = PTRAT(PTRAT(who, 0x18), 0x130);
+    rooms[1] = ((BYTE * (*)(void *, float *)) PTRAT(scene, 0x1D10))(PTRAT(scene, 0x1D18), hips);
+    for (r = 0; r < 2; r++)
+    {
+        int n = rooms[r] && (!r || rooms[1] != rooms[0]) ? (int)U32AT(rooms[r], 0x290) : 0;
+        for (i = 0; i < n && n < 10000; i++)
+        {
+            const BYTE *it = PTRAT(PTRAT(rooms[r], 0x298), (size_t)i * 8), *part;
+            if (!it || ((float (*)(const float *, const BYTE *))GAME(0x7A6D0))(hips, it + 0x20) > 50 * 50)
+                continue;
+            part = ((BYTE * (*)(DWORD, DWORD)) GAME(0x1041B0))(U32AT(it, 0x180), 0x8000AC07);
+            if (part && (U32AT(part, 0x10) & 0xF00) == 0x100 && (U32AT(part, 0x10) & 0xFF) != 0x10 && (U32AT(part, 0x10) & 0x22))
+                return 1;
+        }
+    }
     return 0;
 }
 
@@ -2958,28 +3029,33 @@ static BYTE *Person(BYTE *scene, DWORD id, BYTE *record)
     return NULL;
 }
 
-/* puts him so far from a place, where the floor is free, as near to that as there is room; 0 — there is none. For the network (eck_net.c) */
-int StandBeside(BYTE *who, const float there[3], float far_)
+/* puts him so far from a place, where the floor is free, as near to that as there is room; 0 — there is none. first — which of the eight ways is tried first: several who come in at once, each in his own game, are
+   not to choose the same place. For the network (eck_net.c) */
+int StandBeside(BYTE *who, const float there[3], float far_, int first)
 {
+    static const float farther[] = {1, 0.7f, 1.5f, 1, 0.7f, 1.5f, 2.1f, 1};
     BYTE *scene = SceneOf(who);
-    int i;
-    /* first where a straight way leads to: a place at the same height may be the top of a parapet, with a chasm behind it (SEEN) */
-    for (i = 0; i < 16; i++)
-    {
-        float at[3];
-        if (AsideThere(scene, there, cosf(i * 0.785398f), sinf(i * 0.785398f), i < 8 ? far_ : far_ * 0.7f, at) && !Taken(who, at, 75))
+    int i, k;
+    /* First where a straight way leads to: a place at the same height may be the top of a parapet, with a chasm behind it (SEEN). Three times round for one as high as the other (the map counts by ten centimetres), then
+       for any: SEEN in exanima05, whoever was put onto a stone 20 cm high slid off it and stumbled. (The last time it may be among things after all) */
+    for (k = 0; k < 8; k++)
+        for (i = first; i < first + 8; i++)
         {
-            StandThere(who, at);
-            return 1;
+            float at[3];
+            if (AsideThere(scene, there, cosf(i * 0.785398f), sinf(i * 0.785398f), far_ * farther[k], at) && (k > 2 || fabsf(at[1] - there[1]) < 13) && !Taken(who, at, 75) && (k == 7 || !Filled(who, at)) &&
+                !Leads(scene, who, at))
+            {
+                StandThere(who, at);
+                return 1;
+            }
         }
-    }
     for (i = 0; i < 8; i++)
     {
         float at[3];
         at[0] = there[0] + cosf(i * 0.785398f) * far_;
         at[1] = there[1];
         at[2] = there[2] + sinf(i * 0.785398f) * far_;
-        if (Near(who, scene, at) && (at[0] - there[0]) * (at[0] - there[0]) + (at[2] - there[2]) * (at[2] - there[2]) > 100 * 100)
+        if (Near(who, scene, at) && (at[0] - there[0]) * (at[0] - there[0]) + (at[2] - there[2]) * (at[2] - there[2]) > 100 * 100 && !Leads(scene, who, at))
         {
             StandThere(who, at);
             return 1;
