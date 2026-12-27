@@ -48,6 +48,7 @@
 #include "eck_camera.h"
 #include "eck_fast.h"
 #include "eck_hide.h"
+#include "eck_ceiling.h"
 #include "eck_open.h"
 #include "eck_ground.h"
 #include "eck_air.h"
@@ -281,7 +282,7 @@ static int Stands(BYTE *mesh, const float *from, const float at[3], float reach)
     float far_ = 0, round, d;
     BYTE *part;
     int k;
-    if (!mesh || (U32AT(mesh, 0x08) & 0x89) != 0x89 || (U32AT(mesh, 0x08) & 0x4000000) || !PTRAT(mesh, 0x3B0))
+    if (!mesh || (U32AT(mesh, 0x08) & 0x89) != 0x89 || (U32AT(mesh, 0x08) & 0x4000000) || !PTRAT(mesh, 0x3B0) || CeilingOuter(mesh))
         return 0;
     round = F32AT(mesh, 0x2C);
     for (k = 0; k < 3; k++)

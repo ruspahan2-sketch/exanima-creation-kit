@@ -17,7 +17,7 @@
 #include "eck_runtime.h"
 #include "eck_wire.h"
 
-#define PROTOCOL 3
+#define PROTOCOL 4
 #define MOST_MESSAGE (4 << 20)
 #define MOST_WAITING (16 << 20)
 #define SHOTS 256
@@ -60,9 +60,14 @@ static volatile LONG g_shot_in, g_shot_out;
 
 /* ------------------------------------------------------------------ for the game */
 
+static void (*g_note)(int type, int from, const BYTE *data, int size);
+void WireNote(void (*note)(int type, int from, const BYTE *data, int size)) { g_note = note; }
+
 static void Tell(int type, int from, const void *data, int size)
 {
     Message *m;
+    if (g_note)
+        g_note(type, from, (const BYTE *)data, size);
     if (g_waiting + size > MOST_WAITING || (m = (Message *)malloc(sizeof *m + size + 1)) == NULL)
         return;
     m->next = NULL;

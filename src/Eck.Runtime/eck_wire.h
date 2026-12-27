@@ -37,6 +37,7 @@ int WireHere(int place);
 const char *WireName(int place);
 int WireTrip(int place);                /* there and back, milliseconds */
 void WireSay(int to, int type, const void *data, int size);
+void WireNote(void (*note)(int type, int from, const BYTE *data, int size));    /* called for every message as it comes, in the thread of the wire: nothing is to be done there but to remember */
 Message *WireHear(void);                /* the next one, or NULL; the caller frees it (free) */
 void WireShot(const void *data, int size);
 int WireShotHear(int *from, BYTE *out, int most);

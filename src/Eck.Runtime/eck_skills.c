@@ -1042,7 +1042,7 @@ static void PaintWords(int i, float clear)
 
 static float Covered(BYTE *form, int told)
 {
-    DWORD now = U32AT(GAME(CLOCK), 0), passed = min(now - g_panel.looked, 100);
+    DWORD now = U32AT(GAME(CLOCK), 0), passed = min(Elapsed(now, g_panel.looked), 100);
     float to = I32AT(form, ASKED) || I32AT(form, FORGETS) ? 1.0f : 0, step = g_panel.looked ? passed / 200.0f : 1;
     if (told > 0 && !to)
     {

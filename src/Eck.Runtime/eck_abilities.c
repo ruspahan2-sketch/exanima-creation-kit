@@ -896,7 +896,9 @@ int People(BYTE *scene, BYTE **out, int most)
             continue;
         seen[(zone - 1) >> 3] |= (BYTE)(1 << ((zone - 1) & 7));
         for (who = PTRAT(zones, (zone - 1) * 0x54 + 0x3C); who && n < most; who = PTRAT(who, 0x9A0))
-            out[n++] = who;
+            /* (not one who is on his way out of the level) */
+            if (!(U32AT(who, 8) & 0x80000) && PTRAT(who, 0x10A0))
+                out[n++] = who;
     }
     return n;
 }
@@ -1125,7 +1127,7 @@ int FloorThere(BYTE *scene, float at[3])
 void StandThere(BYTE *who, const float at[3])
 {
     float *from = (float *)(who + 0xADC);
-    BYTE *body = PTRAT(who, 0x580), *ai = PTRAT(who, 0xD40), *level = PTRAT(who, 0x1000);
+    BYTE *body = PTRAT(who, 0x580), *ai = PTRAT(who, 0xD40), *level = PTRAT(who, 0x1000), *node = PTRAT(who, 0x18);
     if (!body || !ai || !level)
         return;
     Log("put %.0f %.0f %.0f -> %.0f %.0f %.0f who %u", from[0], from[1], from[2], at[0], at[1], at[2], (DWORD)(ULONG_PTR)who);
@@ -1137,7 +1139,10 @@ void StandThere(BYTE *who, const float at[3])
     ((void (*)(BYTE *))GAME(0x1549B0))(who);
     ((void (*)(BYTE *))GAME(0x878D0))(body);
     /* his mind goes by the part of the level he is in: as after a ladder (FUN_1000b0f90) */
-    PTRAT(ai, 0x60) = ((BYTE *(*)(BYTE *, BYTE *))GAME(0x1481E0))(PTRAT(level, 0x320), PTRAT(who, 0x18));
+    PTRAT(ai, 0x60) = ((BYTE *(*)(BYTE *, BYTE *))GAME(0x1481E0))(PTRAT(level, 0x320), node);
+    /* that has written the cell he stands in into his node, and the game takes somebody into another room when it finds that cell changed: it is forgotten again, as at an arrival (FUN_100120870).
+       SEEN: whoever was put into another room stayed in the list of the old one, and was not drawn when that one was out of sight, till he had walked over a border of the cells, six metres apart */
+    node[0x178] = node[0x179] = 0;
 }
 
 /* a place so far from another one, that way (a length of 1): somebody can stand there, and a straight way leads there from the other, a wall cuts it short (FUN_1000c7ab0) */
@@ -1154,6 +1159,13 @@ static int Aside(BYTE *map, const float there[3], float x, float z, float far_, 
     dx = at[0] - there[0];
     dz = at[2] - there[2];
     return dx * dx + dz * dz > 75 * 75 && Floor(map, at) && fabsf(at[1] - there[1]) < 60;
+}
+
+/* somebody can stand there: a floor, no wall and no edge too near */
+int RoomThere(BYTE *scene, float at[3])
+{
+    BYTE *map = Ground(scene);
+    return map && Floor(map, at);
 }
 
 int AsideThere(BYTE *scene, const float there[3], float x, float z, float far_, float at[3])
@@ -2638,6 +2650,41 @@ static Turn *TurnOf(BYTE *who, Ability *a, DWORD now)
     return t;
 }
 
+static BYTE *g_left[MAX_LEFT];      /* who have come down on another side: the game raises them */
+static struct { BYTE *foe; DWORD from; } g_aimed[16];
+
+/* he is taken out of the level: no power of his goes on, none is for him, nobody is on the way to him */
+void AbilitiesGone(const BYTE *who)
+{
+    int i;
+    for (i = 0; i < MAX_RUNS; i++)
+        if (g_runs[i].used && g_runs[i].who == who)
+            g_runs[i].used = 0;
+        else if (g_runs[i].used && g_runs[i].target == who)
+            g_runs[i].cancel = 2;
+    for (i = 0; i < MAX_BOOSTS; i++)
+        if (g_boosts[i].used && g_boosts[i].who == who)
+            g_boosts[i].used = 0;
+    for (i = 0; i < MAX_GOINGS; i++)
+        if (g_goings[i].who == who || g_goings[i].whom == who)
+            memset(&g_goings[i], 0, sizeof g_goings[i]);
+    for (i = 0; i < MAX_BEINGS; i++)
+        if (g_specials[i].who == who)
+            g_specials[i].who = NULL;
+    for (i = g_turn_count - 1; i >= 0; i--)
+        if (g_turns[i].who == who)
+            g_turns[i] = g_turns[--g_turn_count];
+    for (i = 0; i < g_people_count; i++)
+        if (g_people[i].who == who)
+            g_people[i].who = NULL;
+    for (i = 0; i < MAX_LEFT; i++)
+        if (g_left[i] == who)
+            g_left[i] = NULL;
+    for (i = 0; i < 16; i++)
+        if (g_aimed[i].foe == who)
+            g_aimed[i].foe = NULL;
+}
+
 int CreatureMay(BYTE *who, Ability *a, DWORD now)
 {
     Turn *t = TurnOf(who, a, now);
@@ -2657,8 +2704,6 @@ int CreatureMay(BYTE *who, Ability *a, DWORD now)
 
 /* one who was knocked down and may rise (the state 0x300 — it begins while he still falls) has come down to the floor: an ability for that goes in the place
    of the game's movement */
-static BYTE *g_left[MAX_LEFT];      /* who have come down on another side: the game raises them */
-
 static void Fallen(BYTE *who, Ability *a, DWORD now)
 {
     static DWORD asked;
@@ -2805,7 +2850,6 @@ static void Creature(BYTE *who, DWORD now)
 #define GIVES_UP 2600
 /* Several who fight one do it in turns: the next one's move at him begins so much later (or he would never stand up) */
 #define IN_TURNS 1500
-static struct { BYTE *foe; DWORD from; } g_aimed[16];
 
 static int Aimed(BYTE *foe, DWORD now, int mark)
 {
@@ -2905,6 +2949,16 @@ int StandBeside(BYTE *who, const float there[3], float far_)
 {
     BYTE *scene = SceneOf(who);
     int i;
+    /* first where a straight way leads to: a place at the same height may be the top of a parapet, with a chasm behind it (SEEN) */
+    for (i = 0; i < 16; i++)
+    {
+        float at[3];
+        if (AsideThere(scene, there, cosf(i * 0.785398f), sinf(i * 0.785398f), i < 8 ? far_ : far_ * 0.7f, at) && !Taken(who, at, 75))
+        {
+            StandThere(who, at);
+            return 1;
+        }
+    }
     for (i = 0; i < 8; i++)
     {
         float at[3];

@@ -647,7 +647,10 @@ static void OnOpen(BYTE *row)
     KeptWrite();
     if (!NetHost(Name(), port))
     {
-        Says(W(W_NET_TITLE), W(W_TAKEN), port);
+        if (NetBroken())
+            Says(W(W_NET_TITLE), "%s", W(W_NO_NET));
+        else
+            Says(W(W_NET_TITLE), W(W_TAKEN), port);
         return;
     }
     Turn(GATHER);

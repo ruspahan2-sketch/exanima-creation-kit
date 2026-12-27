@@ -11,6 +11,10 @@
  * for the dark (RoofMaker.cs, a node «Lid…»). The rooms under a lid get tops as well, of the black the pieces of their walls still have, and in the views along the ground these stand in the lid's place.
  *
  * In the game's own view, from above, they are left out (CeilingOut, asked by eck_hide.c), so nothing is made when that part is not there.
+ *
+ * And not all that has black over it is a room: the gardens, the yards and the streets of four levels lie under the open sky (the user's point 110: a roof where none is meant is to go, only what lies under
+ * the ground has one). No level says so; what its authors have laid on the ground does (Sky, below). The ground is read after the walls: only then the tops are made. From such a yard one looks at the houses beside it
+ * from outside, over their walls: there the tops have a second side, black as the night over them - without it the inner side of the far half of a vault was seen, in the light of the room.
  */
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -26,6 +30,8 @@
 
 /* the call within the function that puts a level together (FUN_100148790) that gives its floors and walls to the rooms (FUN_100148280), the last thing it does */
 #define ROOMS_CALL 0x148AFF
+/* the call within the reading of a level (FUN_10017fea0) that reads its ground (FUN_10017fdc0), after the level has been put together; it tells whether there is any */
+#define GROUND_CALL 0x18002B
 /* the call within the drawing of one piece (FUN_1001ffba0) that finds its place in the volume of the scattered light */
 #define VOLUME_CALL 0x20005A
 
@@ -37,10 +43,13 @@ static const Site Places[] = {
     {"PiecesInTurn", 0x64250, 24, "53 57 56 41 54 41 55 48 8D 64 24 B0 48 89 CB 48 83 BB F0 02 00 00 00 0F"},
     {"PointsOnce", 0x67070, 24, "53 57 56 41 54 41 55 41 56 48 8D 64 24 C8 48 89 CB 40 88 D6 48 C7 44 24"},
     {"Corners", 0x68730, 24, "55 48 89 E5 48 8D A4 24 50 FF FF FF 48 89 5D 80 48 89 75 88 48 89 4D F8"},
+    {"InWorld", 0x50EB0, 24, "55 48 89 E5 48 8D 64 24 90 48 89 5D C8 48 89 7D D0 48 89 75 D8 48 89 4D"},
     {"BoxRound", 0x5D160, 24, "53 56 48 8D 64 24 D8 48 89 CB 48 83 BB B0 02 00 00 00 74 09 48 8B B3 B0"},
     {"Longer", 0xEE10, 24, "48 8D 64 24 D8 FF 15 1D C7 29 00 90 48 8D 64 24 28 C3 00 00 00 00 00 00"},
     {"MaterialOf", 0x6E370, 24, "55 48 89 E5 48 8D A4 24 40 FF FF FF 48 89 4D E8 48 89 55 F8 44 89 45 F0"},
     {"CallVolume", 0x20005A, 24, "E8 21 3C FF FF 48 8B 44 24 2C 48 89 44 24 20 8B 44 24 34 89 44 24 28 4C"},
+    {"CallGround", 0x18002B, 24, "E8 90 FD FF FF 84 C0 75 24 48 83 3D D4 32 37 00 00 74 1A 48 8B 0D CB 32"},
+    {"ReadGround", 0x17FDC0, 24, "53 56 48 8D 64 24 B8 30 DB 48 8B 01 48 89 44 24 20 48 8B 41 08 48 89 44"},
     {"InVolume", 0x1F3C80, 24, "53 57 56 41 54 41 55 48 8D 64 24 E0 48 89 CB 48 89 D6 4C 89 C7 45 88 CC"},
 };
 
@@ -94,7 +103,7 @@ typedef BYTE *(*MaterialFn)(BYTE *library, const char *name, int how);
 #define ROOMS_LEVEL 0x08
 #define LIBRARY 0x3B8
 
-static const char Ours[16] = "+Ceiling eck";
+static const char Ours[16] = "+Ceiling eck", Outer[16] = "+Ceiling out";
 static volatile LONG g_ready;           /* 1 - the levels lead here, 2 - and the game's own view leaves the tops out: they can be made; -1 - they cannot */
 static volatile LONG g_on = 1;          /* (a test turns it by hand: its place is in the log) */
 static int g_triangles;
@@ -315,7 +324,7 @@ static int Once(const float *of, int wide, int n, int *which)
     return many;
 }
 
-/* a mesh of the scene of these points; it begins as a copy of the black one, so that the game makes all its lists */
+/* a mesh of the scene of these points; it begins as a copy of the black one, so that the game makes all its lists. Without a stone it stays black: the other side of a top */
 static BYTE *Make(BYTE *black, const float *place, BYTE *stone, int n)
 {
     BYTE *mesh = ((NewFn)GAME(0x5C990))(GAME(MESH_KIND), 1), *piece, *stream;
@@ -325,7 +334,7 @@ static BYTE *Make(BYTE *black, const float *place, BYTE *stone, int n)
     int many[2], of_list[2] = {-1, -1};
     if (!mesh)
         return NULL;
-    memcpy(mesh + NAME, Ours, 16);
+    memcpy(mesh + NAME, stone ? Ours : Outer, 16);
     memcpy(mesh + PLACE, place, 12);
     U32AT(mesh, KIND_FLAGS) |= 0x1000;
     U32AT(mesh, FLAGS) = (U32AT(mesh, FLAGS) & ~CASTS) | LIT | 0x1000;
@@ -335,9 +344,12 @@ static BYTE *Make(BYTE *black, const float *place, BYTE *stone, int n)
     piece = PTRAT(PTRAT(mesh, PIECES), 0);
     if (U32AT(mesh, LAST_PIECE) != 0 || !piece || streams < 2 || lists < 2)
         return NULL;
-    U32AT(PTRAT(piece, PIECE_MATERIAL), USED)--;
-    PTRAT(piece, PIECE_MATERIAL) = stone;
-    U32AT(stone, USED)++;
+    if (stone)
+    {
+        U32AT(PTRAT(piece, PIECE_MATERIAL), USED)--;
+        PTRAT(piece, PIECE_MATERIAL) = stone;
+        U32AT(stone, USED)++;
+    }
     U32AT(piece, PIECE_LAST) = triangles - 1;
     U32AT(mesh, LAST_TRIANGLE) = triangles - 1;
     /* (each place once: the game's function that looks for equal ones compares every one with every other) */
@@ -385,6 +397,25 @@ static BYTE *Make(BYTE *black, const float *place, BYTE *stone, int n)
     return mesh;
 }
 
+/* Where the slope of a vault ends at its middle the triangles of the two do not quite meet: the one goes straight where the other has a corner more. Under the ground it is black behind that; under a sky the day shone in
+ * through a crack of some centimetres. There what is level of the shape is made once more, black, a little higher (the hill over it begins 8 cm over the vault); how many corners that has */
+static int Backed(int corners)
+{
+    int i, k, n = 0;
+    for (i = 0; i + 2 < corners; i += 3)
+    {
+        const float *a = VaultPoints[i].p, *b = VaultPoints[i + 1].p, *c = VaultPoints[i + 2].p;
+        float x = (b[1] - a[1]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[1] - a[1]), y = (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]), z = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+        /* (what stands upright would lie within the stone) */
+        if (y * y < 0.15f * (x * x + y * y + z * z))
+            continue;
+        VaultSmooth[n / 3] = VaultSmooth[i / 3];
+        for (k = 0; k < 3; k++, n++)
+            VaultPoints[n] = VaultPoints[i + k], VaultPoints[n].p[1] += 7;
+    }
+    return n;
+}
+
 /* milliseconds since a time, which becomes now */
 static double Since(LARGE_INTEGER *time)
 {
@@ -396,8 +427,81 @@ static double Since(LARGE_INTEGER *time)
     return spent;
 }
 
+/* A room under the open sky. The ground of a level is painted with layers, each with the name of its stuff and how much of it lies on every corner; the walls of a room are of a set. Where grass, turf, a forest's floor
+ * or earth that is tilled is painted over a part of the room, it is a garden or a yard; where its walls are bare brick of the kind that has no plaster on any side, it is a street or a square. But a hall with plastered
+ * walls or with slabs for a floor may have some earth in it too, and is a hall for all that. (Looked at in 1291 rooms of the 14 levels: 177 are open, all of them in four levels, and none is near the edge of the rule:
+ * camera_report.md) */
+#define TERRAIN 0x1C30          /* of a scene: its ground */
+#define BLOCKS 0x80             /* of the ground: its blocks by their places (48 m each, 8 x 8 cells), how many across and behind one another; the middle of them all is the middle of the level */
+#define BLOCKS_ACROSS 0x170
+#define BLOCKS_BEHIND 0x174
+#define PAINTS 0x40             /* of a block: how many layers, the layers: a name of 16 letters and the weights of 241 x 241 corners */
+#define PAINT_LIST 0x48
+#define PAINT_SIZE 0xE2F1
+#define GROUND 0x800000         /* of a cell's walls: ground lies in it */
+typedef struct { int cells, plaster, street; float green, slabs; } Place;
+
+static void Walled(const char *set, Place *of)
+{
+    of->cells++;
+    of->plaster += !_strnicmp(set, "GEWS_", 5) && strnlen(set, 16) > 10 && set[10] == 'P';
+    of->street += !_strnicmp(set, "GEWS_UBB02", 11);
+}
+
+static int Open(const Place *of)
+{
+    float n = (float)max(1, of->cells);
+    int hall = of->plaster >= 0.25f * n || of->slabs >= 0.12f * n;
+    return of->green >= (hall ? 0.20f : 0.06f) * n || (of->street >= 0.15f * n && !hall);
+}
+
+/* what a layer is: 1 - it grows, 2 - slabs of a hall */
+static int Stuff(const char *layer)
+{
+    static const char *const grows[] = {"grass", "grs", "frst", "farm"};
+    char name[17];
+    int i;
+    memcpy(name, layer, 16), name[16] = 0;
+    _strlwr_s(name, sizeof name);
+    for (i = 0; i < 4; i++)
+        if (strstr(name, grows[i]))
+            return 1;
+    return strstr(name, "pvmnb") ? 2 : 0;
+}
+
+/* how many rooms are open, and which. ground - the level has one of its own (else that of the one before it is still there, till the game takes it away a moment later) */
+static int Sky(BYTE *graph, int ground, Place *places, BYTE *open)
+{
+    BYTE *level = PTRAT(graph, ROOMS_LEVEL), *scene = PTRAT(level, LEVEL_SCENE), *terrain = scene && ground ? PTRAT(scene, TERRAIN) : NULL, **blocks = terrain ? (BYTE **)PTRAT(terrain, BLOCKS) : NULL;
+    const DWORD *room_of = (const DWORD *)PTRAT(graph, 0x28), *walls = (const DWORD *)PTRAT(level, LEVEL_WALLS);
+    int across = (int)U32AT(level, LEVEL_ACROSS), down = (int)U32AT(level, LEVEL_DOWN), many = (int)U32AT(graph, 0x1C), wide = blocks ? (int)U32AT(terrain, BLOCKS_ACROSS) : 0, deep = blocks ? (int)U32AT(terrain, BLOCKS_BEHIND) : 0;
+    int i, k, x, y, count = 0;
+    for (i = 0; wide > 0 && deep > 0 && wide <= 64 && deep <= 64 && i < across * down; i++)
+    {
+        int column = i % across - (across - 8 * wide) / 2, row = i / across - (down - 8 * deep) / 2, room = (int)room_of[i] - 1, layers;
+        const BYTE *block;
+        if (room < 0 || room >= many || !(walls[i] & GROUND) || column < 0 || row < 0 || column >= 8 * wide || row >= 8 * deep || (block = blocks[row / 8 * wide + column / 8]) == NULL)
+            continue;
+        layers = PTRAT(block, PAINT_LIST) ? (int)U32AT(block, PAINTS) : 0;
+        for (k = 0; k < layers && k < 256; k++)
+        {
+            const BYTE *layer = PTRAT(block, PAINT_LIST) + (size_t)k * PAINT_SIZE, *weight = layer + 16 + (row % 8 * 241 + column % 8) * 30;
+            int stuff = Stuff((const char *)layer), sum = 0;
+            if (!stuff)
+                continue;
+            for (y = 0; y < 30; y += 3)
+                for (x = 0; x < 30; x += 3)
+                    sum += weight[y * 241 + x];
+            *(stuff == 1 ? &places[room].green : &places[room].slabs) += sum / 25500.0f;
+        }
+    }
+    for (i = 0; i < many; i++)
+        count += open[i] = (BYTE)Open(&places[i]);
+    return count;
+}
+
 /* the level is put together: each cell of its rooms gets a top of stone */
-static void Tops(BYTE *graph, BYTE **things, int count)
+static void Tops(BYTE *graph, BYTE **things, int count, int ground)
 {
     BYTE *level = PTRAT(graph, ROOMS_LEVEL), *scene = level ? PTRAT(level, LEVEL_SCENE) : NULL, *library = scene ? PTRAT(scene, LIBRARY) : NULL, *builder = PTRAT(GAME(0x4F0800), 0);
     const DWORD *sets = level ? (const DWORD *)PTRAT(level, LEVEL_SETS) : NULL, *walls = level ? (const DWORD *)PTRAT(level, LEVEL_WALLS) : NULL, *room_of = (const DWORD *)PTRAT(graph, 0x28);
@@ -406,8 +510,11 @@ static void Tops(BYTE *graph, BYTE **things, int count)
     Cell *cells = NULL;
     Room *rooms = NULL;
     Wall *stones = NULL;
+    Place *places = NULL;
+    BYTE *sky = NULL;
     float low = 1e9f, flat = 0;
     int open;                   /* (a level under the open sky, eck_open.c) */
+    int yards = 0, outer = 0;   /* (its rooms that are under it, in one that is not; the other sides of the tops beside them) */
     LARGE_INTEGER time;
     double walls_took = 0, shapes_took = 0, meshes_took = 0;
     g_triangles = 0;
@@ -419,7 +526,15 @@ static void Tops(BYTE *graph, BYTE **things, int count)
     }
     memset(g_stones, 0, sizeof g_stones);
     memset(g_asked, 0, sizeof g_asked);
-    ours = (BYTE **)malloc((size_t)all * sizeof(BYTE *));
+    places = (Place *)calloc((size_t)many, sizeof(Place));
+    sky = (BYTE *)calloc((size_t)many, 1);
+    for (i = 0; places && i < all; i++)
+        if (room_of[i] && (int)room_of[i] <= many)
+        {
+            BYTE *set = (sets[i] & 15) == 15 ? NULL : PTRAT(PTRAT(builder, 0xAD8), (sets[i] & 15) * 8);
+            Walled(set ? (const char *)set + 8 : "", &places[room_of[i] - 1]);
+        }
+    ours = (BYTE **)malloc((size_t)all * 2 * sizeof(BYTE *));
     cells = (Cell *)calloc((size_t)all, sizeof(Cell));
     rooms = (Room *)calloc((size_t)many, sizeof(Room));
     has = (BYTE *)calloc((size_t)all, 1);
@@ -457,6 +572,8 @@ static void Tops(BYTE *graph, BYTE **things, int count)
         n++;
     }
     open = !(U32AT(builder, WITH_BLACK) & 3);
+    if (!open && places && sky)
+        yards = Sky(graph, ground, places, sky);
     if (open && has)
     {
         n = 0;
@@ -554,6 +671,8 @@ static void Tops(BYTE *graph, BYTE **things, int count)
     QueryPerformanceCounter(&time);
     if (n && stones && VaultBegin(cells, n, rooms, room_of, across, down, stones, pieces))
     {
+        if (yards)
+            VaultSky(sky);
         for (i = 0; i < many; i++)
             if (rooms[i].flat > 0 && PTRAT(PTRAT(graph, 0x20), i * 0x54 + 0x34))
                 Bearing(PTRAT(PTRAT(graph, 0x20), i * 0x54 + 0x34), 0);
@@ -567,48 +686,71 @@ static void Tops(BYTE *graph, BYTE **things, int count)
     for (i = 0; i < n; i++)
     {
         Room *room = &rooms[cells[i].room];
-        BYTE *stone = StoneOf(library, room->kind), *mesh;
+        BYTE *stone = StoneOf(library, room->kind), *mesh, *begin = cells[i].thing ? cells[i].thing : cells[0].thing ? cells[0].thing : pattern;
         int corners;
         if (!stone)
             stone = StoneOf(library, KINDS - 1);
-        if (!stone)
+        if (!stone || (yards && sky[cells[i].room]))
             continue;
         meshes_took += Since(&time);
         corners = VaultShape(&cells[i], g_bands);
         shapes_took += Since(&time);
-        if (corners < 3 || (mesh = Make(cells[i].thing ? cells[i].thing : cells[0].thing ? cells[0].thing : pattern, cells[i].place, stone, corners)) == NULL)
+        if (corners < 3 || (mesh = Make(begin, cells[i].place, stone, corners)) == NULL)
             continue;
         g_triangles += corners / 3;
         ours[made++] = mesh;
+        corners = yards ? VaultOuter(&cells[i], corners) : open ? Backed(corners) : 0;
+        if (corners > 2 && (mesh = Make(begin, cells[i].place, NULL, corners)) != NULL)
+            ours[made++] = mesh, outer++;
     }
     if (made)
         ((ToRoomsFn)GAME(0x148280))(graph, ours, made);
     else
         InterlockedExchange(&g_lid_count, 0);
+    /* (all that is there when a level has been put together is told where it lies in the world; these come later) */
+    for (i = 0; i < made; i++)
+        ((MeshFn)GAME(0x50EB0))(ours[i]);
     meshes_took += Since(&time);
-    Log("ceiling cells=%d without=%d lids=%ld triangles=%d pillars=%d %s", made, open ? 0 : n - black, g_lid_count, g_triangles, VaultPillars(), VaultTold());
+    Log("ceiling cells=%d without=%d lids=%ld open=%d of %d rooms, black sides=%d triangles=%d pillars=%d %s", made - outer, open ? 0 : n - black, g_lid_count, yards, many, outer, g_triangles, VaultPillars(), VaultTold());
     Log("ceiling took walls=%.0f shapes=%.0f meshes=%.0f ms", walls_took, shapes_took, meshes_took);
     VaultEnd();
-    free(ours), free(cells), free(rooms), free(has), free(stones);
+    free(ours), free(cells), free(rooms), free(has), free(stones), free(places), free(sky);
 }
+
+/* the level whose walls stand and whose ground is not read yet: the graph of its rooms, all that it is made of */
+static struct { BYTE *graph, **things; int count; } g_built;
 
 static void ToRooms(BYTE *graph, BYTE **things, int count)
 {
-    int i;
     ((ToRoomsFn)GAME(0x148280))(graph, things, count);
+    free(g_built.things);
+    g_built.graph = NULL;
+    g_built.things = (BYTE **)malloc((size_t)max(count, 1) * sizeof(BYTE *));
+    if (g_built.things && count > 0)
+    {
+        memcpy(g_built.things, things, (size_t)count * sizeof(BYTE *));
+        g_built.graph = graph, g_built.count = count;
+    }
+}
+
+typedef char (*GroundFn)(void *name);
+static char GroundRead(void *name)
+{
+    char ground = ((GroundFn)GAME(0x17FDC0))(name);
+    BYTE *graph = g_built.graph;
+    int i;
+    g_built.graph = NULL;
     /* (the first level may come while the module still begins) */
     for (i = 0; i < 300 && g_ready == 1; i++)
         Sleep(10);
-    if (g_ready != 2)
-        return;
+    if (g_ready != 2 || !graph)
+        return ground;
     __try
     {
-        LARGE_INTEGER a, b, f;
-        QueryPerformanceCounter(&a);
-        Tops(graph, things, count);
-        QueryPerformanceCounter(&b);
-        QueryPerformanceFrequency(&f);
-        Log("ceiling made in %.1f ms", (b.QuadPart - a.QuadPart) * 1000.0 / f.QuadPart);
+        LARGE_INTEGER time;
+        QueryPerformanceCounter(&time);
+        Tops(graph, g_built.things, g_built.count, ground);
+        Log("ceiling made in %.1f ms", Since(&time));
     }
     __except (EXCEPTION_EXECUTE_HANDLER)
     {
@@ -616,6 +758,7 @@ static void ToRooms(BYTE *graph, BYTE **things, int count)
         g_ready = -1;
         InterlockedExchange(&g_lid_count, 0);   /* (the lid is seen again) */
     }
+    return ground;
 }
 
 /* The scattered light is kept in a volume of cubes of 20 cm that ends at 3.4 m in most levels, below the tops of the rooms: they take the light of the air 1.8 m under them. `at` - the middle of the thing */
@@ -630,6 +773,7 @@ static void InVolume(BYTE *volume, float *out, const float *at, char low)
 }
 
 int CeilingIs(const BYTE *thing) { return *(const ULONG64 *)(thing + NAME) == *(const ULONG64 *)Ours && *(const ULONG64 *)(thing + NAME + 8) == *(const ULONG64 *)(Ours + 8); }
+int CeilingOuter(const BYTE *thing) { return *(const ULONG64 *)(thing + NAME) == *(const ULONG64 *)Outer && *(const ULONG64 *)(thing + NAME + 8) == *(const ULONG64 *)(Outer + 8); }
 
 /* for a view along the ground of this part of the level: under a sky there are none, but for those that have a lid */
 int CeilingSeen(BYTE *part)
@@ -643,7 +787,7 @@ int CeilingOut(const BYTE *thing, int tops)
 {
     int i;
     if (!tops)
-        return CeilingIs(thing);
+        return CeilingIs(thing) || CeilingOuter(thing);
     for (i = 0; i < g_lid_count; i++)
         if (g_lids[i] == thing)
             return 1;
@@ -654,7 +798,7 @@ void CeilingStart(BYTE *image)
 {
     if (!PlacesRight(image, Places, sizeof Places / sizeof Places[0], "ceiling"))
         return;
-    if (!Lead(VOLUME_CALL, 0x1F3C80, (void *)InVolume) || !Lead(ROOMS_CALL, 0x148280, (void *)ToRooms))
+    if (!Lead(VOLUME_CALL, 0x1F3C80, (void *)InVolume) || !Lead(GROUND_CALL, 0x17FDC0, (void *)GroundRead) || !Lead(ROOMS_CALL, 0x148280, (void *)ToRooms))
     {
         Log("ceiling off reason=no-page");
         return;

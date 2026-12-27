@@ -23,6 +23,13 @@ extern BYTE *g_image;
 /* eck_runtime.c: the clock of the level the player is in, milliseconds; stands while the game is paused */
 DWORD SimNow(void);
 #define SIM_NOW() SimNow()
+
+/* milliseconds since a kept moment. A moment is kept with its lowest bit set, so that it is never nought - then it may lie one ahead of the clock it was read from: that is nought milliseconds, not four thousand million */
+static __inline DWORD Elapsed(DWORD now, DWORD kept)
+{
+    int d = (int)(now - kept);
+    return d > 0 ? (DWORD)d : 0;
+}
 /* the level he is in: another number after every change */
 DWORD LevelNow(BYTE *scene);
 void LevelAnew(void);       /* the next one is another whatever it looks like: a save is being opened */
@@ -36,6 +43,7 @@ typedef int (*DispatchFn)(DWORD key, BYTE *who);
 char *GameString(const char *s, int n);
 BYTE *SceneOf(BYTE *who);
 int FloorThere(BYTE *scene, float at[3]);               /* the height of the floor at a place that is the nearest one to its height, by the map the game's walkers go by; 0 - there is none */
+int RoomThere(BYTE *scene, float at[3]);                /* the same, and no wall and no edge is too near for somebody to stand there */
 int AsideThere(BYTE *scene, const float there[3], float x, float z, float far_, float at[3]);   /* a place so far from another one, that way: he can stand there and walk there */
 void StandThere(BYTE *who, const float at[3]);          /* he stands there at once, with what he holds */
 int Alive(BYTE *who);
@@ -54,6 +62,11 @@ int GamePlaces(void);
 void Swish(BYTE *who, const float at[3]);
 void StruckDown(BYTE *him, const float at[3]);     /* the sound of the blow that fells him, and his voice */
 int Boosted(BYTE *who, int what);   /* a power of the project's changes a number of his now: 0 — speed, 1 — quickness, 2 — strength, 3 — balance */
+
+/* somebody is taken out of the level (eck_net.c): whoever keeps him by his address forgets him. For the thread of the world's steps */
+void AbilitiesGone(const BYTE *who);
+void MotionsGone(const BYTE *who);
+void PlayGone(const BYTE *who);
 
 /* eck_motions.c: clips of the project's own. An order is what began one (0 — it did not); told in turn: whom the limb that strikes has touched, then how it ended */
 enum { FILM_PLAYS, FILM_DONE, FILM_BROKEN, FILM_TOUCHED };
@@ -85,6 +98,7 @@ void MotionsForget(void);
 
 /* eck_net.c: bodies that other games count, shown here. NetWanted — bodies may be led for the network in this process; the rest is called in the place of the game's functions of bodies */
 int NetWanted(void);
+int NetBroken(void);        /* 1 — a part of it has not found its place in the game: there is no game together in this copy */
 int NetOn(void);            /* 1 — a game together is on: it is played, or is being gathered in the first menu */
 /* the menu of the game begins and ends it (eck_menu.c); 0 — it could not be. All of these for the main thread */
 int NetThere(void);                         /* 1 — the first menu offers it: it is allowed, and the kit's mod of it is on */
@@ -109,6 +123,8 @@ int NetGuest(void);         /* 1 — the creatures and the events are the host's
 void NetTime(int keys, int slow, int ms);   /* the pace of the time is one for all who play together: told to the others (as TimeTold takes it) */
 void ThingMoved(BYTE *body);        /* eck_things.c: the same for a thing that has no owner */
 const char *NetNameOf(const BYTE *who);     /* another player's name, when this is his body here; else NULL */
+int NetWaits(char *out, int size);                      /* eck_net.c: 1 - the world stands till the others are in the level too, and the words of it */
+int FallenWords(BYTE *who, char *out, int size);    /* what stands over a player who lies there (eck_fallen.c); 0 - nothing */
 
 /* eck_play.c: a power of the game's used by whoever the player leads, also in another's body (the game allows only the one that holds him there) */
 int InAnyBody(DispatchFn use, DWORD key, BYTE *who);

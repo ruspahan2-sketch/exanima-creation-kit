@@ -107,9 +107,15 @@ public static class TogetherFile
     private static byte[] Encoded(StringBuilder t)
     {
         t.Append("say came % теперь с вами\nsay gone % вышел из игры\nsay lost Связь с хозяином потеряна: дальше вы одни\nsay content У хозяина другой уровень или мод\n")
-            .Append("say version У хозяина другая версия комплекта\nsay fell Вы без чувств. Друг рядом поможет встать крепче\nsay away % идёт на другой уровень — вы вместе с ним\n")
+            .Append("say version У хозяина другая версия комплекта\nsay fell Вы без чувств. Друг поднимет вас, если немного постоит рядом\nsay away % идёт на другой уровень — вы вместе с ним\n")
+            .Append("say alone Вы без чувств. Скоро придёте в себя\nsay down % без чувств. Постойте рядом, чтобы поднять\nsay helps % помогает вам встать\nsay lies без чувств: постойте рядом\n")
+            .Append("say rises встанет через % с\nsay chasm Вы сорвались в пропасть. Хозяин игры отдал за вас часть здоровья\nsay price % срывается в пропасть: это стоит вам здоровья\nsay wait Ждём друзей: %\nen say wait Waiting for your friends: %\n")
+            .Append("en say alone You are out cold. You will come round soon\nen say down % is out cold. Stand next to them to raise them\nen say helps % is helping you up\n")
+            .Append("en say lies out cold: stand next to them\nen say rises up in % s\nen say chasm You fell into the depths. The host gave some health to bring you back\n")
+            .Append("en say price % fell into the depths: it costs you some health\n")
+            .Append("say given % кладёт вещь вам в сумку\nsay taken % берёт у вас вещь\nen say given % puts something into your bag\nen say taken % takes something from you\n")
             .Append("en say came % has joined you\nen say gone % has left the game\nen say lost The host is gone: you play on alone\nen say content The host has a different level or mod\n")
-            .Append("en say version The host has a different version of the kit\nen say fell You are out cold. A friend next to you can help you up\nen say away % is going to another level, and so are you\n");
+            .Append("en say version The host has a different version of the kit\nen say fell You are out cold. A friend can raise you by standing next to you for a moment\nen say away % is going to another level, and so are you\n");
         return GameText.Encode(t.ToString()) ?? throw new InvalidOperationException("eck_net.txt: знаков нет в шрифте игры");
     }
 

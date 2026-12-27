@@ -4,6 +4,9 @@
  * The game rolls what is in a chest while it loads the level, every copy its own: a guest is told by the host what is in each. Later only the changes go round — this is gone, this has
  * come — so that two hands in one chest do not put back what the other has taken.
  *
+ * The players themselves hold things like everybody else (0.9.81): what one of them puts on, takes into his hands or into his bag is told to the others, and what another does with it — takes it off him who has
+ * fallen, gives him something through his window — is told to him, and his own game does it with his own body.
+ *
  * A chest keeps its things in the record of its object (part 0x20000 among those of the level's base), a character in his own: the bag, what he wears, what he holds. The window of either has a
  * list of its own while it is open, and the game writes it back when the window closes; here it is written back as soon as it changes.
  *
@@ -43,17 +46,21 @@ static const Site Places[] = {
     {"WorkAdd", 0x25D3B0, 24, "53 48 8D 64 24 C0 48 89 4C 24 20 48 89 54 24 28 4C 89 44 24 30 48 8D 54"},
     {"ItemData", 0x1048E0, 24, "55 48 89 E5 48 8D 64 24 B0 48 89 5D D0 48 89 4D E8 89 55 F8 4C 89 45 F0"},
     {"ItemIndex", 0x104660, 24, "53 57 56 B8 FF FF FF FF 45 31 DB 44 8B 41 08 41 83 E8 01 EB 4E 0F 1F 00"},
+    {"ItemGone", 0x102520, 24, "53 57 56 48 8D 64 24 C0 89 CB 89 D8 25 00 00 00 80 76 09 48 8B 35 F6 D3"},
+    {"WornNow", 0x1216F0, 24, "53 57 56 41 54 41 55 48 8D 64 24 E0 48 85 C9 0F 84 DC 00 00 00 0F 1F 00"},
 };
 
 typedef struct { DWORD number, marks; short x, y; } Kept;   /* as the game keeps them */
-typedef struct { BYTE where, gone; DWORD number, marks; short x, y; } Row;
+typedef struct { BYTE where, gone; DWORD number, marks, sum; short x, y; } Row;     /* sum — of what is written of the thing */
 
 typedef struct
 {
-    int of;                     /* OF_STORE, OF_CREATURE; 0 — free */
-    DWORD id;                   /* the number of the chest's record; of the character */
+    int of;                     /* OF_STORE, OF_CREATURE, OF_PLAYER; 0 — free */
+    DWORD id;                   /* the number of the chest's record; of the character; the place of the player */
     int count, seen;            /* seen — its window was open so many looks ago; 0 — it was not */
     DWORD shown;                /* what the window had */
+    DWORD worn_told;            /* when it was last told how worn his things are */
+    int lay;                    /* he has lain without feeling: what was told of his hands meanwhile is still to be done */
     Row *rows;                  /* what everybody knows of it */
 } Holder;
 
@@ -197,6 +204,151 @@ static void WorkerWatch(void)
     }
 }
 
+/* ------------------------------------------------------------------ one thing, another number in every copy */
+
+/* A thing with a record of its own (a chest too) has a number in every copy, and no two of them give it the same. So whoever tells of it first gives it a name: the tag of his copy and the number it has there. The
+   others keep the name beside the number it has got with them, and tell of it by that name, whoever has it by then. (Till 0.9.80 it was known by its content: a shirt torn a little in one game was not found in the
+   other and stayed there as well, and a second sword of a kind got the number of the first: one record for two.) The game gives the number of a record that is gone to the next one, so a name goes with its record.
+   The names hold for one visit to a level: all is told anew there. Every thread */
+typedef struct { DWORD tag, number, here; int next_name, next_here; } Named;
+#define CHAINS 1024
+static Named *g_names;
+static int g_name_count, g_name_room, g_name_free = -1, g_by_name[CHAINS], g_by_here[CHAINS];
+static CRITICAL_SECTION g_names_lock;
+static DWORD g_tag;             /* of this copy */
+
+static unsigned Chain(DWORD a, DWORD b) { return ((a * 2654435761u) ^ (b * 2246822519u)) >> 22; }
+
+static DWORD Fresh(void)
+{
+    static DWORD last;
+    LARGE_INTEGER now;
+    QueryPerformanceCounter(&now);
+    last = Hash(Hash(2166136261u ^ last, &now, sizeof now), &g_names, sizeof g_names) ^ GetCurrentProcessId() * 2654435761u;
+    return last ? last : 1;
+}
+
+static int NameAt(DWORD tag, DWORD number)
+{
+    int i;
+    for (i = g_by_name[Chain(tag, number)]; i >= 0 && (g_names[i].tag != tag || g_names[i].number != number); i = g_names[i].next_name)
+        ;
+    return i;
+}
+
+static int HereAt(DWORD here)
+{
+    int i;
+    for (i = g_by_here[Chain(here, 0)]; i >= 0 && g_names[i].here != here; i = g_names[i].next_here)
+        ;
+    return i;
+}
+
+static void Unname(int i)
+{
+    int *p;
+    if (i < 0)
+        return;
+    for (p = &g_by_name[Chain(g_names[i].tag, g_names[i].number)]; *p >= 0 && *p != i; p = &g_names[*p].next_name)
+        ;
+    if (*p == i)
+        *p = g_names[i].next_name;
+    for (p = &g_by_here[Chain(g_names[i].here, 0)]; *p >= 0 && *p != i; p = &g_names[*p].next_here)
+        ;
+    if (*p == i)
+        *p = g_names[i].next_here;
+    g_names[i].here = 0;
+    g_names[i].next_name = g_name_free;
+    g_name_free = i;
+}
+
+static void Name(DWORD tag, DWORD number, DWORD here)
+{
+    int i, *p;
+    Unname(NameAt(tag, number));
+    Unname(HereAt(here));
+    if (g_name_free < 0)
+    {
+        Named *more;
+        if (g_name_count == g_name_room)
+        {
+            more = (Named *)realloc(g_names, (size_t)(g_name_room ? g_name_room * 2 : 1024) * sizeof *more);
+            if (!more)
+                return;
+            g_names = more;
+            g_name_room = g_name_room ? g_name_room * 2 : 1024;
+        }
+        g_names[g_name_count].next_name = -1;
+        g_name_free = g_name_count++;
+    }
+    i = g_name_free;
+    g_name_free = g_names[i].next_name;
+    g_names[i].tag = tag;
+    g_names[i].number = number;
+    g_names[i].here = here;
+    p = &g_by_name[Chain(tag, number)];
+    g_names[i].next_name = *p;
+    *p = i;
+    p = &g_by_here[Chain(here, 0)];
+    g_names[i].next_here = *p;
+    *p = i;
+}
+
+DWORD StoreTag(void) { return g_tag; }
+
+/* a thing of another copy is this one of ours */
+void StoreSame(DWORD tag, DWORD number, DWORD here)
+{
+    if (!(number & 0xC0000000) || !(here & 0xC0000000) || (tag == g_tag && number == here))
+        return;
+    EnterCriticalSection(&g_names_lock);
+    Name(tag, number, here);
+    LeaveCriticalSection(&g_names_lock);
+}
+
+/* the number here of what has that name; 0 — nobody has told of it yet */
+static DWORD Here(DWORD tag, DWORD number)
+{
+    const BYTE *data;
+    DWORD size, flags, here;
+    int i;
+    if (!(number & 0xC0000000))
+        return number;
+    EnterCriticalSection(&g_names_lock);
+    i = NameAt(tag, number);
+    here = i >= 0 ? g_names[i].here : tag == g_tag && HereAt(number) < 0 ? number : 0;
+    LeaveCriticalSection(&g_names_lock);
+    return here && ItemRead(here, &data, &size, &flags) ? here : 0;
+}
+
+void StoreName(DWORD here, DWORD *tag, DWORD *number)
+{
+    int i;
+    *tag = 0;
+    *number = here;
+    if (!(here & 0xC0000000))
+        return;
+    EnterCriticalSection(&g_names_lock);
+    i = HereAt(here);
+    *tag = i >= 0 ? g_names[i].tag : g_tag;
+    *number = i >= 0 ? g_names[i].number : here;
+    LeaveCriticalSection(&g_names_lock);
+}
+
+/* a record goes: whatever gets its number next is another thing */
+typedef void (*ItemGoneFn)(DWORD number);
+static ItemGoneFn g_item_gone;
+static void OnItemGone(DWORD number)
+{
+    if (g_going && (number & 0xC0000000))
+    {
+        EnterCriticalSection(&g_names_lock);
+        Name(Fresh(), number, number);
+        LeaveCriticalSection(&g_names_lock);
+    }
+    g_item_gone(number);
+}
+
 /* ------------------------------------------------------------------ the record of a chest */
 
 static BYTE *Base(void) { return PTRAT(GAME(0x4EF930), 0); }
@@ -237,6 +389,7 @@ static int StoreRows(DWORD id, Row *out)
         memcpy(&k, data + at + 32 + i * 12, 12);
         out[i].where = IN_BAG;
         out[i].gone = 0;
+        out[i].sum = 0;
         out[i].number = k.number;
         out[i].marks = k.marks;
         out[i].x = k.x;
@@ -247,11 +400,10 @@ static int StoreRows(DWORD id, Row *out)
 
 static void StoreGets(DWORD id, const Row *rows, int n)
 {
-    struct { const BYTE *data; DWORD size, room, flags, rest; } blob;
     const BYTE *data;
     BYTE *fresh;
     DWORD size, flags, at, length, now = 32 + (DWORD)n * 12;
-    int entry, i;
+    int i;
     if (!ItemRead(id, &data, &size, &flags) || !PartOf(data, size, STORE, &at, &length) || length < 32)
         return;
     fresh = (BYTE *)malloc(size - length + now);
@@ -270,22 +422,21 @@ static void StoreGets(DWORD id, const Row *rows, int n)
         memcpy(fresh + at + 32 + i * 12, &k, 12);
     }
     memcpy(fresh + at + now, data + at + length, size - at - length);
-    entry = ((int (*)(BYTE *, DWORD))GAME(0x104660))(Base(), id & 0x3FFFFFFF);
-    memset(&blob, 0, sizeof blob);
-    blob.data = fresh;
-    blob.size = blob.room = size - length + now;
-    blob.flags = 0x38;
-    if (entry >= 0)
-        ((void (*)(BYTE *, DWORD, void *))GAME(0x1048E0))(Base(), entry, &blob);
+    ItemWrite(id, fresh, size - length + now);
     free(fresh);
 }
 
 /* ------------------------------------------------------------------ the record of a character */
 
+static int Mine(int of, DWORD id) { return of == OF_PLAYER && (int)id == WireMe(); }
+
 static BYTE *Who(int of, DWORD id)
 {
     BYTE *who = of == OF_CREATURE ? NetBody(0, OF_CREATURE, id) : NULL;
-    return who ? who : of == OF_CREATURE && g_level ? PersonById(g_level, id) : NULL;
+    if (of == OF_PLAYER)
+        return Mine(of, id) ? NetMine() : id < MAX_PLAYERS ? NetBody((int)id, OF_PLAYER, id) : NULL;
+    /* (a guest's own number for somebody may be the host's for another) */
+    return who ? who : of == OF_CREATURE && g_level && WireMe() <= 0 ? PersonById(g_level, id) : NULL;
 }
 
 static int PersonRows(const BYTE *who, Row *out)
@@ -316,14 +467,33 @@ static int PersonRows(const BYTE *who, Row *out)
             out[n].number = U32AT(r, 0x64 + i * 8);
             out[n++].marks = U32AT(r, 0x64 + i * 8 + 4);
         }
+    for (i = 0; i < n; i++)
+    {
+        const BYTE *data;
+        DWORD size, flags;
+        if ((out[i].number & 0xC0000000) && ItemRead(out[i].number, &data, &size, &flags))
+            out[i].sum = Hash(2166136261u, data, size) | 1;
+    }
     return n;
 }
 
 typedef void (*SetLengthFn)(void *list, const void *what, __int64 dimensions, __int64 *length);
 
 /* what is in his hands becomes what his record says, as the game does it (the second half of FUN_100136540): one who lies without feeling keeps what is there */
+#define WHO(of, id) ((void *)((ULONG_PTR)(of) << 32 | (DWORD)(id)))
+static int Held(const BYTE *who, DWORD has[2])
+{
+    int i;
+    has[0] = has[1] = 0;
+    for (i = 0; i < 2; i++)
+        if (PTRAT(who, 0xE88 + i * 8) && (!i || PTRAT(who, 0xE90) != PTRAT(who, 0xE88)))
+            has[i] = U32AT(PTRAT(PTRAT(who, 0xE88 + i * 8), 0x18), 0x180);
+    return U32AT(PTRAT(who, 0x10A0), 0x64) == has[0] && U32AT(PTRAT(who, 0x10A0), 0x6C) == has[1];
+}
+
 static char Hands(void *data)
 {
+    int of = (int)((ULONG_PTR)data >> 32);
     DWORD id = (DWORD)(ULONG_PTR)data;
     if (!g_going)
         return 0;
@@ -334,18 +504,12 @@ static char Hands(void *data)
     }
     __try
     {
-        BYTE *who = Who(OF_CREATURE, id), *r = who ? PTRAT(who, 0x10A0) : NULL;
-        DWORD want[4], second[4], has[2] = {0};
-        int i;
-        if (!r || (U32AT(who, 0xDF4) & 0x800))
+        BYTE *who = Who(of, id), *r = who ? PTRAT(who, 0x10A0) : NULL;
+        DWORD want[4], second[4], has[2];
+        if (!r || (U32AT(who, 0xDF4) & 0x800) || Held(who, has))
             return 0;
-        for (i = 0; i < 2; i++)
-            if (PTRAT(who, 0xE88 + i * 8) && (!i || PTRAT(who, 0xE90) != PTRAT(who, 0xE88)))
-                has[i] = U32AT(PTRAT(PTRAT(who, 0xE88 + i * 8), 0x18), 0x180);
         memcpy(want, r + 0x64, 16);
         memcpy(second, r + 0x74, 16);
-        if (want[0] == has[0] && want[2] == has[1])
-            return 0;
         memcpy(r + 0x74, want, 16);
         U32AT(r, 0x64) = has[0];
         U32AT(r, 0x6C) = has[1];
@@ -360,7 +524,8 @@ static char Hands(void *data)
     return 0;
 }
 
-static void PersonGets(BYTE *who, DWORD id, const Row *rows, int n)
+/* 1 — another thing is worn, 2 — another is held */
+static int PersonGets(BYTE *who, int of, DWORD id, const Row *rows, int n)
 {
     BYTE *r = PTRAT(who, 0x10A0);
     int i, bag = 0, worn = 0, looks, holds, k;
@@ -396,9 +561,9 @@ static void PersonGets(BYTE *who, DWORD id, const Row *rows, int n)
         }
     memcpy(r + 0x64, hands, 32);
     if (holds)
-        Later(Hands, (void *)(ULONG_PTR)id);
+        Later(Hands, WHO(of, id));
     if (!looks)
-        return;
+        return holds ? 2 : 0;
     length = worn + 1;
     ((SetLengthFn)GAME(0xB8E0))(r + 0x88, GAME(0x312030), 1, &length);
     U32AT(r, 0x84) = (DWORD)worn;
@@ -411,20 +576,42 @@ static void PersonGets(BYTE *who, DWORD id, const Row *rows, int n)
     /* the clothes, as the game puts them on (the first half of FUN_100136540) */
     ((void (*)(BYTE *))GAME(0x112540))(r);
     ((void (*)(BYTE *))GAME(0xF1420))(who);
+    if (who == PTRAT(GAME(PLAYER), 0))
+        ((void (*)(BYTE *))GAME(0x1216F0))(who);
+    return holds ? 3 : 1;
 }
 
 /* ------------------------------------------------------------------ the windows */
 
-static BYTE *Window(DWORD list, int i)
+/* (three places of the game have the list its windows are in: of the bags, of the chests, of those who lie there; it may be one list) */
+static BYTE *Window(int i)
 {
-    BYTE *of = PTRAT(GAME(list), 0);
-    return of && i < (int)U32AT(of, 0xA8) ? PTRAT(PTRAT(of, 0xB0), i * 8) : NULL;
+    static const DWORD Lists[] = {0x499780, 0x499790, 0x4997A0};
+    BYTE *seen[3];
+    int k, j;
+    for (k = 0; k < 3; k++)
+    {
+        BYTE *of = seen[k] = PTRAT(GAME(Lists[k]), 0);
+        for (j = 0; j < k && of; j++)
+            if (seen[j] == of)
+                of = NULL;
+        if (!of)
+            continue;
+        if (i < (int)U32AT(of, 0xA8))
+            return PTRAT(PTRAT(of, 0xB0), i * 8);
+        i -= (int)U32AT(of, 0xA8);
+    }
+    return NULL;
 }
 
-/* whose bag it is: the window of a character (0xCE1C2010), of one who lies there (0xCE1C2040) */
+#define BAG 0xCE1C2010          /* the window of a character that stands: his figure and his bag */
+#define LOOT 0xCE1C2040         /* that of one who lies there */
+#define CHEST 0xCE1C2013
+
+/* whose bag it is */
 static BYTE *Whose(const BYTE *w)
 {
-    return U32AT(w, 0xB8) == 0xCE1C2010 && w[0x79] ? PTRAT(w, 0xC0) : U32AT(w, 0xB8) == 0xCE1C2040 ? PTRAT(w, 0x160) : NULL;
+    return U32AT(w, 0xB8) == BAG && w[0x79] ? PTRAT(w, 0xC0) : U32AT(w, 0xB8) == LOOT ? PTRAT(w, 0x160) : NULL;
 }
 
 /* the window of a holder that is open now, and the box with its things; NULL — there is none */
@@ -432,14 +619,55 @@ static BYTE *Open(int of, DWORD id, const BYTE *who, BYTE **box)
 {
     BYTE *w;
     int i;
-    for (i = 0; (w = Window(of == OF_STORE ? STORES : FIGURES, i)) != NULL; i++)
-        if (of == OF_STORE ? U32AT(w, 0xB8) == 0xCE1C2013 && U32AT(w, 0x15C) == id : who && Whose(w) == who)
+    for (i = 0; (w = Window(i)) != NULL; i++)
+        if (!w[0x11B] && (of == OF_STORE ? U32AT(w, 0xB8) == CHEST && U32AT(w, 0x15C) == id : who && Whose(w) == who))
         {
             *box = PTRAT(w, of == OF_STORE ? 0x180 : 0x168);
             return *box && (*box)[0x21B] ? w : NULL;
         }
     return NULL;
 }
+
+/* as the player shuts it (the game writes the bag into the record then). 1 — it was open: the row of windows may be another one now. (It stays in the row till it has faded) */
+static int Shut(BYTE *w)
+{
+    if (w[0x11B])
+        return 0;
+    (*(void (**)(BYTE *, int))(PTRAT(w, 0) + 0xC8))(w, 0);
+    return w[0x11B] || Window(0) == NULL;
+}
+
+/* The main thread: a body goes, or is not to be seen into any more: a window with it would read what is no more */
+static volatile LONG g_unseen;
+static char Unseen(void *data)
+{
+    int i;
+    __try
+    {
+        BYTE *w;
+        for (i = 0; (w = Window(i)) != NULL; i++)
+            if (Whose(w) == (BYTE *)data && Shut(w))
+                i = -1;
+    }
+    __except (EXCEPTION_EXECUTE_HANDLER)
+    {
+        Log("stores fault unseen");
+    }
+    InterlockedIncrement(&g_unseen);
+    return 0;
+}
+
+LONG StoresUnseen(BYTE *who)
+{
+    static volatile LONG asked;
+    Later(Unseen, who);
+    return InterlockedIncrement(&asked);
+}
+
+int StoresNotSeen(LONG asked) { return g_unseen - asked >= 0; }
+
+static volatile LONG g_searches = -1;
+int StoresSearches(void) { return g_searches; }
 
 static DWORD ShownIn(const BYTE *box, const BYTE *who)
 {
@@ -462,7 +690,8 @@ static int Dragging(void)
     return ui && (U32AT(ui, 0x70) == 0xFB01 || U32AT(ui, 0x70) == 0xFB02);
 }
 
-static void Refresh(int of, DWORD id, BYTE *who)
+/* changed: 1 — another thing is worn, 2 — another is held */
+static void Refresh(int of, DWORD id, BYTE *who, int changed)
 {
     BYTE *box, *w = Open(of, id, who, &box);
     int i;
@@ -479,16 +708,23 @@ static void Refresh(int of, DWORD id, BYTE *who)
     else
     {
         ((void (*)(BYTE *, BYTE *))GAME(0x109CC0))(box, PTRAT(who, 0x10A0) + 0xF0);
-        /* what he who lies there wears is in a box of its own */
-        if (U32AT(w, 0xB8) == 0xCE1C2040)
+        /* what he who lies there wears is in a box of its own; the figure in the other window is a body made for it, dressed by the same record. (What the figure holds is made with it: the window is shut) */
+        if (U32AT(w, 0xB8) == LOOT)
             ((void (*)(BYTE *, BYTE *))GAME(0x10AA90))(PTRAT(w, 0x170), PTRAT(who, 0x10A0));
+        else if (changed & 2)
+            Shut(w);
+        else if ((changed & 1) && PTRAT(w, 0x158) && PTRAT(PTRAT(w, 0x158), 0x2E0))
+            ((void (*)(BYTE *))GAME(0xF1420))(PTRAT(PTRAT(w, 0x158), 0x2E0));
     }
 }
 
 /* ------------------------------------------------------------------ messages: rows, then the records of those things only a save knows */
 
-typedef struct { DWORD id; WORD rows, records; BYTE of, whole, rest[2]; } Head;     /* whole — all there is; else what has changed */
-#define ROW 14
+enum { COMES, GOES, WEARS };    /* what a row says: it is there, it is there no more, it is there and something else is written of it */
+typedef struct { DWORD tag, id; WORD rows, records; BYTE of, whole, rest[2]; } Head;    /* tag, id — the name of a chest; else the number of the character; whole — all there is; else what has changed */
+typedef struct { BYTE where, gone; DWORD tag, number, marks; short x, y; const BYTE *data; DWORD size, flags; } Told;
+#define ROW 18
+#define RECORD 16
 
 static BYTE *Pack(int of, DWORD id, int whole, const Row *rows, int n, int *size)
 {
@@ -499,32 +735,38 @@ static BYTE *Pack(int of, DWORD id, int whole, const Row *rows, int n, int *size
         return NULL;
     memset(&h, 0, sizeof h);
     h.id = id;
+    if (of == OF_STORE)
+        StoreName(id, &h.tag, &h.id);
     h.of = (BYTE)of;
     h.whole = (BYTE)whole;
     h.rows = (WORD)n;
     p = out + sizeof h;
     for (i = 0; i < n; i++, p += ROW)
     {
+        DWORD tag, number;
+        StoreName(rows[i].number, &tag, &number);
         p[0] = rows[i].where;
         p[1] = rows[i].gone;
-        memcpy(p + 2, &rows[i].number, 4);
-        memcpy(p + 6, &rows[i].marks, 4);
-        memcpy(p + 10, &rows[i].x, 2);
-        memcpy(p + 12, &rows[i].y, 2);
+        memcpy(p + 2, &tag, 4);
+        memcpy(p + 6, &number, 4);
+        memcpy(p + 10, &rows[i].marks, 4);
+        memcpy(p + 14, &rows[i].x, 2);
+        memcpy(p + 16, &rows[i].y, 2);
     }
     for (i = 0; i < n; i++)
     {
         const BYTE *data;
-        DWORD number = rows[i].number, bytes, flags;
+        DWORD number = rows[i].number, bytes, flags, name[2];
         for (k = 0; k < i && rows[k].number != number; k++)
             ;
-        if (k < i || !(number & 0xC0000000) || !ItemRead(number, &data, &bytes, &flags) || (p - out) + 12 + (int)bytes > MOST_MESSAGE)
+        if (k < i || !(number & 0xC0000000) || !ItemRead(number, &data, &bytes, &flags) || (p - out) + RECORD + (int)bytes > MOST_MESSAGE)
             continue;
-        memcpy(p, &number, 4);
-        memcpy(p + 4, &flags, 4);
-        memcpy(p + 8, &bytes, 4);
-        memcpy(p + 12, data, bytes);
-        p += 12 + bytes;
+        StoreName(number, &name[0], &name[1]);
+        memcpy(p, name, 8);
+        memcpy(p + 8, &flags, 4);
+        memcpy(p + 12, &bytes, 4);
+        memcpy(p + RECORD, data, bytes);
+        p += RECORD + bytes;
         h.records++;
     }
     memcpy(out, &h, sizeof h);
@@ -532,72 +774,75 @@ static BYTE *Pack(int of, DWORD id, int whole, const Row *rows, int n, int *size
     return out;
 }
 
-/* the number of a record with the same content among those of this copy: first the one with that number, then any; else it is put there */
-DWORD StoreNumber(DWORD number, const BYTE *data, DWORD size, DWORD flags)
-{
-    const BYTE *own;
-    DWORD own_size, own_flags;
-    BYTE *base = Base();
-    int n = (int)U32AT(base, 8), i;
-    if ((number & 0x80000000) && ItemRead(number, &own, &own_size, &own_flags) && own_size == size && !memcmp(own, data, size) && !NetOwns(number))
-        return number;
-    for (i = 0; i < n; i++)
-    {
-        BYTE *entry = PTRAT(base, 0x10) + (size_t)i * 16;
-        if (U32AT(entry, 0xC) == size && !memcmp(PTRAT(base, 0x18) + U32AT(entry, 8), data, size) && !NetOwns(U32AT(entry, 0) | U32AT(base, 0x30)))
-            return U32AT(entry, 0) | U32AT(base, 0x30);
-    }
-    return ItemAdd(data, size, flags);
-}
-
-/* the other way: the numbers become this copy's. How many rows; -1 — it is not whole */
-static int Unpack(const BYTE *data, int size, Head *h, Row *rows)
+/* how many rows; -1 — it is not whole. The records are read where they lie in the message */
+static int Unpack(const BYTE *data, int size, Head *h, Told *rows)
 {
     const BYTE *p = data + sizeof *h, *end = data + size;
     int i, k;
     if (size < (int)sizeof *h)
         return -1;
     memcpy(h, data, sizeof *h);
-    if (h->rows > MOST_ROWS || p + h->rows * ROW > end || (h->of != OF_STORE && h->of != OF_CREATURE))
+    if (h->rows > MOST_ROWS || p + h->rows * ROW > end || (h->of != OF_STORE && h->of != OF_CREATURE && h->of != OF_PLAYER) || (h->of == OF_PLAYER && h->id >= MAX_PLAYERS))
         return -1;
+    memset(rows, 0, (size_t)h->rows * sizeof *rows);
     for (i = 0; i < h->rows; i++, p += ROW)
     {
         rows[i].where = p[0];
         rows[i].gone = p[1];
-        memcpy(&rows[i].number, p + 2, 4);
-        memcpy(&rows[i].marks, p + 6, 4);
-        memcpy(&rows[i].x, p + 10, 2);
-        memcpy(&rows[i].y, p + 12, 2);
-        if (rows[i].where >= HAND + 4)
+        memcpy(&rows[i].tag, p + 2, 4);
+        memcpy(&rows[i].number, p + 6, 4);
+        memcpy(&rows[i].marks, p + 10, 4);
+        memcpy(&rows[i].x, p + 14, 2);
+        memcpy(&rows[i].y, p + 16, 2);
+        if (rows[i].where >= HAND + 4 || rows[i].gone > WEARS)
             return -1;
     }
     for (k = 0; k < h->records; k++)
     {
-        DWORD number, flags, bytes, here;
-        if (p + 12 > end)
+        DWORD name[2], flags, bytes;
+        if (p + RECORD > end)
             return -1;
-        memcpy(&number, p, 4);
-        memcpy(&flags, p + 4, 4);
-        memcpy(&bytes, p + 8, 4);
-        p += 12;
+        memcpy(name, p, 8);
+        memcpy(&flags, p + 8, 4);
+        memcpy(&bytes, p + 12, 4);
+        p += RECORD;
         if (bytes > 0x4000 || p + bytes > end || !ItemWhole(p, bytes))
             return -1;
-        here = StoreNumber(number, p, bytes, flags);
-        p += bytes;
         for (i = 0; i < h->rows; i++)
-            if (rows[i].number == number && rows[i].gone < 2)
+            if (rows[i].tag == name[0] && rows[i].number == name[1])
             {
-                rows[i].number = here;
-                rows[i].gone |= 2;      /* (so that a number put in is not taken for one still to be changed) */
+                rows[i].data = p;
+                rows[i].size = bytes;
+                rows[i].flags = flags;
             }
-    }
-    for (i = 0; i < h->rows; i++)
-    {
-        if ((rows[i].number & 0xC0000000) && !(rows[i].gone & 2))
-            rows[i].number = 0;         /* nobody has told what it is */
-        rows[i].gone &= 1;
+        p += bytes;
     }
     return h->rows;
+}
+
+/* The number here of a thing another copy tells of, with what is written of it there: the one it has had here since it was told of first, else a new one. The main thread, with the worker idle */
+DWORD StoreNumber(DWORD tag, DWORD number, const BYTE *data, DWORD size, DWORD flags)
+{
+    DWORD here = Here(tag, number), had, was;
+    const BYTE *own;
+    if (!(number & 0xC0000000) || !data)
+        return here;
+    if (!here)
+    {
+        here = ItemAdd(data, size, flags);
+        if (here)
+            StoreSame(tag, number, here);
+    }
+    else if (!ItemRead(here, &own, &had, &was) || had != size || memcmp(own, data, size))
+        ItemWrite(here, data, size);
+    return here;
+}
+
+static int Written(DWORD number, const Told *of)
+{
+    const BYTE *data;
+    DWORD size, flags;
+    return of->data && (number & 0xC0000000) && ItemRead(number, &data, &size, &flags) && size == of->size && !memcmp(data, of->data, size);
 }
 
 /* ------------------------------------------------------------------ who holds what, as everybody knows it */
@@ -632,12 +877,15 @@ static void Known(Holder *h, const Row *rows, int n)
 /* (where a thing lies in the window is nobody's business: the game itself moves it a little when it writes the window down) */
 static int Same(const Row *a, const Row *b) { return a->where == b->where && a->number == b->number && a->marks == b->marks; }
 
-/* what is another here than everybody knows goes round, when it is this player's doing (his window was open), or the host's */
+static const char *const Names[] = {"", "player", "body", "", "", "", "", "", "", "chest"};      /* by OF_… */
+
+/* what is another here than everybody knows goes round, when it is this player's doing (his window was open), or what this copy counts */
 static void Changed(Holder *h, BYTE *who, int tell)
 {
     static Row now[MOST_ROWS], change[2 * MOST_ROWS];
     static BYTE taken[MOST_ROWS];
-    int n = Rows_(h->of, h->id, who, now), i, k, c = 0;
+    int n = Rows_(h->of, h->id, who, now), i, k, c = 0, worn = 0;
+    DWORD at = GetTickCount();
     if (n < 0)
         return;
     if (!h->rows)
@@ -650,22 +898,35 @@ static void Changed(Holder *h, BYTE *who, int tell)
     {
         for (k = 0; k < n && (taken[k] || !Same(&h->rows[i], &now[k])); k++)
             ;
-        if (k < n)
-            taken[k] = 1;
-        else
+        if (k == n)
         {
             change[c] = h->rows[i];
-            change[c++].gone = 1;
+            change[c++].gone = GOES;
+            continue;
         }
+        taken[k] = 1;
+        /* (a blow leaves its trace on a mail coat, a torch burns down: that is told now and then) */
+        if (now[k].sum == h->rows[i].sum)
+            continue;
+        if (tell && at - h->worn_told > 3000)
+        {
+            change[c] = now[k];
+            change[c++].gone = WEARS;
+            worn = 1;
+        }
+        else
+            now[k].sum = h->rows[i].sum;
     }
     for (k = 0; k < n; k++)
         if (!taken[k])
         {
             change[c] = now[k];
-            change[c++].gone = 0;
+            change[c++].gone = COMES;
         }
     if (!c)
         return;
+    if (worn)
+        h->worn_told = at;
     Known(h, now, n);
     if (tell && c <= MOST_ROWS)
     {
@@ -675,7 +936,7 @@ static void Changed(Holder *h, BYTE *who, int tell)
             WireSay(WIRE_ALL, SAY_HOLDS, m, size);
         free(m);
         if (NetTell())
-            Log("stores %s %X: %d changes told", h->of == OF_STORE ? "chest" : "body", h->id, c);
+            Log("stores %s %X: %d changes told", Names[h->of], h->id, c);
     }
 }
 
@@ -701,202 +962,397 @@ static int Keeps(Holder *h, BYTE *who, int always)
     return 1;
 }
 
-/* four times a second: the windows that are open, or have just been closed, and — the host — everybody and everything */
+/* 1 — this copy counts what it holds: others may do something with it, but what is there is told by this one */
+static int Counted(const Holder *h) { return h->of == OF_PLAYER ? Mine(h->of, h->id) : WireMe() == 0; }
+
+/* Two hands may have taken the same thing at the same moment out of one chest, or off the floor, each in his own game: both have it then. The one whose place comes later gives it back — after he has asked the other
+   once more what he holds, for what is told may be on its way still */
+static void Twice(const Holder *own, BYTE *me)
+{
+    static DWORD number, since, asked;
+    static Row rows[MOST_ROWS];
+    DWORD now = GetTickCount(), found = 0;
+    int i, k, j, other = -1, n;
+    for (k = 0; k < g_holder_count && !found; k++)
+    {
+        const Holder *h = &g_holders[k];
+        if (h->of != OF_PLAYER || h == own || (int)h->id > WireMe() || !h->rows || !Who(h->of, h->id))
+            continue;
+        for (i = 0; i < own->count && !found; i++)
+            for (j = 0; j < h->count && (own->rows[i].number & 0xC0000000) && !found; j++)
+                if (h->rows[j].number == own->rows[i].number && (!number || number == h->rows[j].number))
+                {
+                    found = own->rows[i].number;
+                    other = (int)h->id;
+                }
+    }
+    if (!found || found != number)
+    {
+        number = found;
+        since = now;
+        asked = 0;
+        return;
+    }
+    if (!asked && now - since > 1000)
+    {
+        BYTE one = 1;
+        asked = now | 1;
+        WireSay(other, SAY_HOLDS, &one, 1);
+    }
+    if (!asked || Elapsed(now, asked) < 2500 || !WorkerIdle() || Dragging())
+        return;
+    n = PersonRows(me, rows);
+    for (i = j = 0; i < n; i++)
+        if (rows[i].number != number)
+            rows[j++] = rows[i];
+    if (n > 0 && j < n)
+    {
+        Log("stores %X is with %d too: it stays there", number, other);
+        Refresh(OF_PLAYER, (DWORD)WireMe(), me, PersonGets(me, OF_PLAYER, (DWORD)WireMe(), rows, j));
+    }
+    number = 0;
+}
+
+/* every frame a few of the holders: the windows that are open or have just been closed four times a second, and what this copy counts once a second — its own player as often as a window */
 static char Look(void *data)
 {
-    static int turn;
+    static unsigned turn;
     int i;
     if (!g_going || (LONG)(LONG_PTR)data != g_turn)
         return 0;
-    if (++turn % 15 == 0)
-        __try
+    turn++;
+    __try
+    {
+        BYTE *w, *me = NetMine();
+        if (turn % 6 == 0)
         {
-            BYTE *w;
-            if (!Dragging())
+            LONG searches = -1;
+            for (i = 0; (w = Window(i)) != NULL; i++)
             {
-                for (i = 0; (w = Window(STORES, i)) != NULL; i++)
-                    if (U32AT(w, 0xB8) == 0xCE1C2013 && U32AT(w, 0x15C))
-                        HolderOf(OF_STORE, U32AT(w, 0x15C), 1);
-                for (i = 0; (w = Window(FIGURES, i)) != NULL; i++)
-                {
-                    DWORD id;
-                    BYTE *who = Whose(w);
-                    if (who && NetAny(who, &id) == OF_CREATURE)
-                        HolderOf(OF_CREATURE, id, 1);
-                }
+                DWORD id = 0;
+                BYTE *who = U32AT(w, 0xB8) == LOOT && !w[0x11B] ? Whose(w) : NULL;
+                if (who && NetAny(who, &id) == OF_PLAYER && id != (DWORD)WireMe())
+                    searches = (LONG)id;
             }
-            for (i = 0; i < g_holder_count; i++)
+            g_searches = searches;
+        }
+        if (turn % 15 == 0 && !Dragging())
+        {
+            for (i = 0; (w = Window(i)) != NULL; i++)
             {
-                Holder *h = &g_holders[i];
-                BYTE *who = NULL;
-                if (h->of == OF_CREATURE && (who = Who(h->of, h->id)) == NULL)
-                    continue;
-                if (!h->rows)
-                    Changed(h, who, 0);
-                if (Dragging())
-                    continue;
-                if (h->seen)
-                    h->seen--;
-                Keeps(h, who, 0);
-                if (h->seen || turn % 60 == 0)
-                    Changed(h, who, h->seen || WireMe() == 0);
+                DWORD id = 0;
+                BYTE *who = Whose(w);
+                int of = who ? NetAny(who, &id) : 0;
+                if (U32AT(w, 0xB8) == CHEST && U32AT(w, 0x15C))
+                    HolderOf(OF_STORE, U32AT(w, 0x15C), 1);
+                else if (of)
+                    HolderOf(of, id, 1);
+                /* (whoever has come to himself is not searched any more) */
+                if (of == OF_PLAYER && U32AT(w, 0xB8) == LOOT && !(U32AT(who, 0xDF4) & 0x800) && Shut(w))
+                    i = -1;
+            }
+            if (me && WireMe() >= 0)
+                HolderOf(OF_PLAYER, (DWORD)WireMe(), 1);
+        }
+        for (i = 0; i < g_holder_count; i++)
+        {
+            Holder *h = &g_holders[i];
+            BYTE *who;
+            int own = Mine(h->of, h->id);
+            if ((turn + i) % (h->seen || own ? 15 : 60) && h->rows)
+                continue;
+            who = Who(h->of, h->id);
+            if (h->of != OF_STORE && !who)
+                continue;
+            if (!h->rows)
+                Changed(h, who, 0);
+            if (Dragging())
+                continue;
+            if (h->seen)
+                h->seen--;
+            Keeps(h, who, 0);
+            if (h->seen || Counted(h))
+                Changed(h, who, 1);
+            /* one who lay while his hands were told of */
+            if (h->of != OF_STORE && !Counted(h))
+            {
+                if (h->lay && !(U32AT(who, 0xDF4) & 0x800))
+                    Later(Hands, WHO(h->of, h->id));
+                h->lay = (U32AT(who, 0xDF4) & 0x800) != 0;
             }
         }
-        __except (EXCEPTION_EXECUTE_HANDLER)
+        if (turn % 30 == 7 && me && WireMe() > 0)
         {
-            Log("stores fault look");
+            const Holder *own = HolderOf(OF_PLAYER, (DWORD)WireMe(), 0);
+            if (own && own->rows)
+                Twice(own, me);
         }
+    }
+    __except (EXCEPTION_EXECUTE_HANDLER)
+    {
+        Log("stores fault look");
+    }
     Later(Look, data);
     return 0;
 }
 
 /* ------------------------------------------------------------------ from the wire */
 
-typedef struct { int from, tries, size; BYTE data[1]; } Came;
+/* the words are gone through one after another, as they have come: what is put somewhere and taken away again at once may not come in the other order */
+typedef struct Came { struct Came *next; LONG visit; int from, tries, size; BYTE data[1]; } Came;
+static Came *g_came, **g_came_last = &g_came;
+static volatile LONG g_draining, g_visit;
 
-static int Alike(DWORD a, DWORD b)
+/* all of it: which of the things that are here is which of those told of. One nobody has told of by its name yet may be here already, with the same written of it (the body was made after the other's look, or the two
+   stories have the same chest) */
+static int Whole(const Told *rows, int n, const Row *had, int count, Row *out)
 {
-    const BYTE *x, *y;
-    DWORD n, m, f;
-    return a == b || ((a & 0xC0000000) && (b & 0xC0000000) && ItemRead(a, &x, &n, &f) && ItemRead(b, &y, &m, &f) && n == m && !memcmp(x, y, n));
+    static BYTE used[2 * MOST_ROWS];
+    int i, k, all = 0;
+    memset(used, 0, sizeof used);
+    for (i = 0; i < n; i++)
+    {
+        DWORD here = Here(rows[i].tag, rows[i].number);
+        for (k = 0; k < count && here && (used[k] || had[k].number != here); k++)
+            ;
+        if (!here && rows[i].data)
+        {
+            for (k = 0; k < count && (used[k] || !Written(had[k].number, &rows[i])); k++)
+                ;
+            if (k < count)
+                StoreSame(rows[i].tag, rows[i].number, had[k].number);
+        }
+        if (k < count)
+            used[k] = 1;
+    }
+    for (i = 0; i < n; i++)
+    {
+        DWORD here = StoreNumber(rows[i].tag, rows[i].number, rows[i].data, rows[i].size, rows[i].flags);
+        if (!here)
+            continue;           /* nobody has told what it is */
+        out[all].where = rows[i].where;
+        out[all].gone = 0;
+        out[all].number = here;
+        out[all].marks = rows[i].marks;
+        out[all].sum = 0;
+        out[all].x = rows[i].x;
+        out[all++].y = rows[i].y;
+    }
+    return all;
 }
 
-static char Gets(void *data)
+/* what has changed; how many there are now. come, went — so many have been put there, taken */
+static int Change(const Told *rows, int n, Row *now, int had, int *come, int *went)
 {
-    static Row rows[MOST_ROWS], now[2 * MOST_ROWS];
-    Came *a = (Came *)data;
-    Head h;
-    memset(&h, 0, sizeof h);
-    __try
+    int i, k;
+    for (i = 0; i < n; i++)
     {
-        Holder *holder;
-        BYTE *who = NULL;
-        int n, had, i, k;
-        /* a thing on its way under the mouse is left alone: a little later */
-        if (g_going && (!WorkerIdle() || (Dragging() && a->tries++ < 1000)))
+        const Told *r = &rows[i];
+        DWORD here = r->gone == GOES ? Here(r->tag, r->number) : StoreNumber(r->tag, r->number, r->data, r->size, r->flags);
+        int own = (r->number & 0xC0000000) != 0, best = -1, most = 0;
+        if (r->gone == WEARS)
+            continue;
+        for (k = 0; k < had; k++)
         {
-            Later(Gets, a);
-            return 0;
-        }
-        n = g_going ? Unpack(a->data, a->size, &h, rows) : -1;
-        if (n >= 0 && h.of == OF_CREATURE)
-            who = Who(h.of, h.id);
-        if (n >= 0 && (who || h.of == OF_STORE))
-        {
-            holder = HolderOf(h.of, h.id, 1);
-            if (holder)
+            int good = 0;
+            if (own && here)
+                good = now[k].number == here ? 1 : 0;
+            else if (own ? r->gone == GOES && Written(now[k].number, r) : r->gone == GOES && now[k].number == here)
+                good = now[k].where == r->where ? 1 : 0;
+            if (good)
+                good += (now[k].where == r->where) * 4 + (now[k].marks == r->marks) * 2 + (now[k].x == r->x && now[k].y == r->y);
+            if (good > most)
             {
-                /* first what this player has done meanwhile */
-                if (holder->rows && Keeps(holder, who, 1))
-                    Changed(holder, who, 1);
-                had = Rows_(h.of, h.id, who, now);
-                if (had >= 0)
-                {
-                    if (h.whole)
-                    {
-                        memcpy(now, rows, (size_t)n * sizeof *now);
-                        had = n;
-                    }
-                    else
-                        for (i = 0; i < n; i++)
-                        {
-                            int best = -1;
-                            if (!rows[i].gone)
-                            {
-                                if (had < 2 * MOST_ROWS)
-                                    now[had++] = rows[i];
-                                continue;
-                            }
-                            for (k = 0; k < had; k++)
-                                if (now[k].where == rows[i].where && Alike(now[k].number, rows[i].number) && (best < 0 || (now[k].x == rows[i].x && now[k].y == rows[i].y)))
-                                    best = k;
-                            if (best >= 0)
-                            {
-                                memmove(&now[best], &now[best + 1], (size_t)(had - best - 1) * sizeof *now);
-                                had--;
-                            }
-                        }
-                    if (had <= MOST_ROWS)
-                    {
-                        if (h.of == OF_STORE)
-                            StoreGets(h.id, now, had);
-                        else
-                            PersonGets(who, h.id, now, had);
-                        had = Rows_(h.of, h.id, who, now);
-                        if (had >= 0)
-                            Known(holder, now, had);
-                        Refresh(h.of, h.id, who);
-                        {
-                            BYTE *box;
-                            if (Open(h.of, h.id, who, &box))
-                                holder->shown = ShownIn(box, who);
-                        }
-                    }
-                    if (NetTell() > 1 || (NetTell() && !h.whole))
-                        Log("stores %s %X of %d: %s %d, now %d", h.of == OF_STORE ? "chest" : "body", h.id, a->from, h.whole ? "all" : "changes", n, had);
-                }
+                most = good;
+                best = k;
             }
         }
+        if (r->gone == GOES)
+        {
+            if (best < 0)
+                continue;
+            memmove(&now[best], &now[best + 1], (size_t)(had - best - 1) * sizeof *now);
+            had--;
+            ++*went;
+            continue;
+        }
+        if (!here || (best < 0 && had == 2 * MOST_ROWS))
+            continue;
+        if (best < 0)
+        {
+            best = had++;
+            ++*come;
+        }
+        now[best].where = r->where;
+        now[best].gone = 0;
+        now[best].number = here;
+        now[best].marks = r->marks;
+        now[best].sum = 0;
+        now[best].x = r->x;
+        now[best].y = r->y;
     }
-    __except (EXCEPTION_EXECUTE_HANDLER)
-    {
-        Log("stores fault gets");
-    }
-    free(a);
-    return 0;
+    return had;
 }
 
-/* the world's thread. Four bytes: a guest has made a character here he knew nothing of, and asks what he holds */
+static void Gets(const Came *a)
+{
+    static Told rows[MOST_ROWS];
+    static Row had[2 * MOST_ROWS], now[2 * MOST_ROWS];
+    Head h;
+    Holder *holder;
+    BYTE *who = NULL, *box;
+    int n = Unpack(a->data, a->size, &h, rows), count, come = 0, went = 0, changed = 0;
+    if (n < 0)
+        return;
+    if (h.of == OF_STORE && (h.id = Here(h.tag, h.id)) == 0)
+        return;                 /* of another level of the host's story */
+    /* (all that a player holds he himself tells, all that the others hold the host) */
+    if (h.whole && (h.of == OF_PLAYER ? (int)h.id != a->from : a->from != 0))
+        return;
+    if (h.of != OF_STORE && (who = Who(h.of, h.id)) == NULL)
+        return;
+    holder = HolderOf(h.of, h.id, 1);
+    if (!holder)
+        return;
+    /* first what this player has done meanwhile */
+    if (holder->rows && (Keeps(holder, who, 1) | Counted(holder)))
+        Changed(holder, who, 1);
+    count = Rows_(h.of, h.id, who, had);
+    if (count < 0)
+        return;
+    memcpy(now, had, (size_t)count * sizeof *now);
+    count = h.whole ? Whole(rows, n, had, count, now) : Change(rows, n, now, count, &come, &went);
+    if (count <= MOST_ROWS)
+    {
+        if (h.of == OF_STORE)
+            StoreGets(h.id, now, count);
+        else
+            changed = PersonGets(who, h.of, h.id, now, count);
+        count = Rows_(h.of, h.id, who, now);
+        if (count >= 0)
+            Known(holder, now, count);
+        Refresh(h.of, h.id, who, changed);
+        if (Open(h.of, h.id, who, &box))
+            holder->shown = ShownIn(box, who);
+        if (Mine(h.of, h.id) && come != went)
+            NetGiven(a->from, come > went);
+    }
+    if (NetTell() > 1 || (NetTell() && !h.whole))
+        Log("stores %s %X of %d: %s %d, now %d", Names[h.of], h.id, a->from, h.whole ? "all" : "changes", n, count);
+}
+
+static char Drain(void *data)
+{
+    LARGE_INTEGER began, now, second;
+    QueryPerformanceFrequency(&second);
+    QueryPerformanceCounter(&began);
+    for (;;)
+    {
+        Came *a;
+        int old;
+        EnterCriticalSection(&g_jobs);
+        a = g_came;
+        if (!a)
+            g_draining = 0;
+        LeaveCriticalSection(&g_jobs);
+        if (!a)
+            return 0;
+        old = a->visit != g_visit;
+        QueryPerformanceCounter(&now);
+        /* (a thing on its way under the mouse is left alone: a little later) */
+        if (!old && (!g_going || !WorkerIdle() || (Dragging() && a->tries++ < 1000) || (now.QuadPart - began.QuadPart) * 1000 > second.QuadPart * 4))
+        {
+            Later(Drain, data);
+            return 0;
+        }
+        EnterCriticalSection(&g_jobs);
+        g_came = a->next;
+        if (!g_came)
+            g_came_last = &g_came;
+        LeaveCriticalSection(&g_jobs);
+        if (!old)
+            __try
+            {
+                Gets(a);
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                Log("stores fault gets");
+            }
+        free(a);
+    }
+}
+
+/* the world's thread. Four bytes: a guest has made a character here he knew nothing of, and asks what he holds; one: somebody has made the body of this player, and asks the same */
 void StoresHeard(int from, const BYTE *data, int size)
 {
-    Came *a = g_going && size > 4 && size <= MOST_MESSAGE ? (Came *)malloc(sizeof *a + size) : NULL;
+    Came *a = g_on && size > 4 && size <= MOST_MESSAGE ? (Came *)malloc(sizeof *a + size) : NULL;
+    int begin;
     if (size == 4 && WireMe() == 0)
         StoresTell(from, NULL, *(const DWORD *)data);
+    if (size == 1)
+        StoresTell(from, NULL, 0);
     if (!a)
         return;
+    a->next = NULL;
+    a->visit = g_visit;
     a->from = from;
     a->tries = 0;
     a->size = size;
     memcpy(a->data, data, size);
-    Later(Gets, a);
+    EnterCriticalSection(&g_jobs);
+    *g_came_last = a;
+    g_came_last = &a->next;
+    begin = !g_draining;
+    g_draining = 1;
+    LeaveCriticalSection(&g_jobs);
+    if (begin)
+        Later(Drain, NULL);
 }
 
 /* ------------------------------------------------------------------ whoever comes is told of all */
 
-typedef struct { int to, chests, count; DWORD ids[1]; } All;
+typedef struct { int to, chests, mine, count; DWORD ids[1]; } All;
+
+static int TellOne(int to, int of, DWORD id, const Row *rows, int n)
+{
+    int size = 0;
+    BYTE *m = n >= 0 ? Pack(of, id, 1, rows, n, &size) : NULL;
+    if (m)
+        WireSay(to, SAY_HOLDS, m, size);
+    free(m);
+    return m != NULL;
+}
 
 static char TellAll(void *data)
 {
     static Row rows[MOST_ROWS];
     All *a = (All *)data;
-    int chests = 0, people = 0, i, n, size = 0;
+    int chests = 0, people = 0, i;
     __try
     {
-        BYTE *base = Base();
+        BYTE *base = Base(), *who;
         int count = g_going && a->chests ? (int)U32AT(base, 8) : 0;
         for (i = 0; i < count; i++)
         {
-            BYTE *entry = PTRAT(base, 0x10) + (size_t)i * 16, *m;
-            DWORD id = U32AT(entry, 0) | U32AT(base, 0x30);
-            n = StoreRows(id, rows);
-            m = n >= 0 ? Pack(OF_STORE, id, 1, rows, n, &size) : NULL;
-            if (!m)
-                continue;
-            WireSay(a->to, SAY_HOLDS, m, size);
-            free(m);
-            chests++;
+            DWORD id = U32AT(PTRAT(base, 0x10), (size_t)i * 16) | U32AT(base, 0x30);
+            chests += TellOne(a->to, OF_STORE, id, rows, StoreRows(id, rows));
         }
         for (i = 0; i < a->count && g_going; i++)
         {
-            BYTE *who = Who(OF_CREATURE, a->ids[i]), *m;
-            n = who ? PersonRows(who, rows) : -1;
-            m = n >= 0 ? Pack(OF_CREATURE, a->ids[i], 1, rows, n, &size) : NULL;
-            if (!m)
+            who = Who(OF_CREATURE, a->ids[i]);
+            if (!who || !TellOne(a->to, OF_CREATURE, a->ids[i], rows, PersonRows(who, rows)))
                 continue;
             HolderOf(OF_CREATURE, a->ids[i], 1);
-            WireSay(a->to, SAY_HOLDS, m, size);
-            free(m);
             people++;
+        }
+        /* (what has changed since the others were told last goes to all of them first: whoever is told now is told of it as it is) */
+        if (a->mine && g_going && (who = NetMine()) != NULL)
+        {
+            Holder *own = HolderOf(OF_PLAYER, (DWORD)WireMe(), 1);
+            if (own)
+                Changed(own, who, 1);
+            people += TellOne(a->to, OF_PLAYER, (DWORD)WireMe(), rows, PersonRows(who, rows));
         }
         if (NetTell())
             Log("stores told to %d: %d chests, %d people", a->to, chests, people);
@@ -909,26 +1365,26 @@ static char TellAll(void *data)
     return 0;
 }
 
-/* the world's thread: one — only this character's */
+/* the world's thread: one — only this character's; 0 without a level — what this player himself holds */
 void StoresTell(int to, BYTE *scene, DWORD one)
 {
     static BYTE *all[1000];
-    int n = one ? 1 : People(scene, all, 1000), i;
+    int n = !scene ? 1 : People(scene, all, 1000), i;
     All *a = g_going ? (All *)malloc(sizeof *a + (size_t)n * 4) : NULL;
     if (!a)
         return;
     a->to = to;
-    a->chests = !one;
+    a->chests = scene != NULL;
+    a->mine = !scene && !one;
     a->count = 0;
     if (one)
         a->ids[a->count++] = one;
-    else
-        for (i = 0; i < n; i++)
-        {
-            DWORD id;
-            if (NetNumber(all[i], &id) == OF_CREATURE)
-                a->ids[a->count++] = id;
-        }
+    for (i = 0; i < n && scene; i++)
+    {
+        DWORD id;
+        if (NetNumber(all[i], &id) == OF_CREATURE)
+            a->ids[a->count++] = id;
+    }
     Later(TellAll, a);
 }
 
@@ -954,14 +1410,34 @@ void StoresLevel(BYTE *scene)
     if (!g_on || (!scene && !g_going))
         return;
     InterlockedExchange(&g_going, 0);
+    InterlockedIncrement(&g_visit);
+    EnterCriticalSection(&g_names_lock);
+    g_name_count = 0;
+    g_name_free = -1;
+    memset(g_by_name, -1, sizeof g_by_name);
+    memset(g_by_here, -1, sizeof g_by_here);
+    g_tag = Fresh();
+    LeaveCriticalSection(&g_names_lock);
     Later(Clear, scene);
 }
 
-void StoresBegin(BYTE *image)
+int StoresBegin(BYTE *image)
 {
     if (!PlacesRight(image, Places, sizeof Places / sizeof Places[0], "stores"))
-        return;
+        return 0;
     g_holders = (Holder *)calloc(MOST_HOLDERS, sizeof *g_holders);
+    InitializeCriticalSection(&g_names_lock);
+    memset(g_by_name, -1, sizeof g_by_name);
+    memset(g_by_here, -1, sizeof g_by_here);
+    g_tag = Fresh();
+    g_item_gone = (ItemGoneFn)Detour(0x102520, 8, (void *)OnItemGone);
+    if (!g_item_gone)
+    {
+        Log("stores off places");
+        return 0;
+    }
     g_on = g_holders != NULL;
-    Log("stores on");
+    if (g_on)
+        Log("stores on");
+    return g_on;
 }

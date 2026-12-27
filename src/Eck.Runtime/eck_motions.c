@@ -51,6 +51,7 @@ static const Site Places[] = {
     {"Below", 0x150880, 24, "55 48 89 E5 48 8D A4 24 A0 FE FF FF 48 89 9D D8 FE FF FF 48 89 BD E0 FE"},
     {"Shares", 0x1CAF0, 24, "66 0F 7F 74 24 E8 66 0F 7F 7C 24 D8 66 44 0F 7F 44 24 C8 F3 0F 7E 22 F3"},
     {"Snapshot", 0x1794F0, 24, "53 57 56 41 54 41 55 48 8D 64 24 80 48 89 CB 8B 83 10 09 00 00 67 8D 70"},
+    {"Reckons", 0x1660A0, 24, "53 57 56 48 8D 64 24 E0 48 89 CB 8B 05 77 5E 1B 00 89 83 90 09 00 00 8B"},
 };
 
 typedef void (*PartFn)(BYTE *part, int step);
@@ -953,6 +954,13 @@ static void End(Film *f, int how, int free_)
         {
             /* one who has just come to himself is weak (the mark 0x20, the strength of his muscles +0x58C grows from nought): he would sink down where he has landed (SEEN: at the beginning
                of the story and after a faint he leapt up and fell three times in a row) */
+            if ((U32AT(who, 0xDF8) & 0x30) && F32AT(who, 0xDCC) < 1)
+            {
+                /* …and slow: 0.4 of his tempo, which the game gives back eight seconds later, as long as the mark is there (FUN_100156b20). It goes with the mark, as there. SEEN till 0.9.81: he kept 0.4 for the rest
+                   of the level, every blow of his two and a half times too slow */
+                F32AT(who, 0xDCC) = 1;
+                ((float (*)(BYTE *))GAME(0x1660A0))(who);
+            }
             U32AT(who, 0xDF8) &= ~0x30u;
             F32AT(who, 0x58C) = F32AT(who, 0x590) = 1;
             Steady(who);
@@ -1167,7 +1175,7 @@ static void Kept(BYTE *him)
 /* it has gone by his head: what it met on its way has got the blow */
 static void Grazes(Film *f)
 {
-    if (f->brushed && !f->landed && (f->time * f->clip->fps >= Now(f)->moment + 0.05f * f->clip->fps || f->gone))
+    if (f->foe && f->brushed && !f->landed && (f->time * f->clip->fps >= Now(f)->moment + 0.05f * f->clip->fps || f->gone))
         Touched(f, f->foe, f->brushed, f->brushed_bone, f->time * f->clip->fps, 0);
 }
 
@@ -1337,7 +1345,7 @@ static int Advance(Film *f)
         }
         Touches(f);
         Grazes(f);
-        if (!f->landed && f->brushed)
+        if (!f->landed && f->brushed && f->foe)
             Calmed(f->foe, 300);
         for (k = 0; k < f->met && f->hit < 0.35f; k++)
             Calmed(f->who_met[k], MotionFelled(f->who_met[k]) ? 650.0f : 350.0f);
@@ -1385,10 +1393,28 @@ static int Advance(Film *f)
     return 1;
 }
 
+/* everything of him has its weight again. SEEN in a game together (0.9.80): the foe of a kick was made anew in the middle of it (he had put something on), the step failed, the movement was
+   forgotten and the body of the one who kicked stayed four hundred times too light: from then on his weapon struck next to nothing */
+static void Weighs(Film *f)
+{
+    int b;
+    __try
+    {
+        for (b = 0; b < BONES; b++)
+            if (f->part[b] && f->weight[b] > 0 && PTRAT(f->part[b], 0x420) == f->who)
+                F32AT(f->part[b], 0x54) = f->weight[b];
+    }
+    __except (EXCEPTION_EXECUTE_HANDLER)
+    {
+        /* (he is gone with the level) */
+    }
+}
+
 static void Drop(Film *f)
 {
     if (f->order)
     {
+        Weighs(f);
         g_ends[f->order & 255] = (DWORD)f->order << 2 | FILM_BROKEN;
         f->order = 0;
         InterlockedDecrement(&g_playing);
@@ -1621,11 +1647,75 @@ int MotionLook(LONG order, BYTE **touched, float at[3], float *power)
 void MotionsForget(void)
 {
     int i;
+    /* the strength of those who have been struck off their feet goes back to them: nobody else would give it back (the game does for one who comes to himself, the mark 0x20) */
+    for (i = 0; i < FELLED; i++)
+        __try
+        {
+            BYTE *who = g_felled[i].who;
+            if (who && PTRAT(who, 0) == GAME(0x31B4C8) && !(U32AT(who, 0xDF4) & 0x800) && !(U32AT(who, 0xDF8) & 0x30) && F32AT(who, 0x590) < g_felled[i].was)
+                F32AT(who, 0x590) = g_felled[i].was;
+        }
+        __except (EXCEPTION_EXECUTE_HANDLER)
+        {
+            /* (he is gone with the level) */
+        }
     memset(g_steady, 0, sizeof g_steady);
     memset(g_felled, 0, sizeof g_felled);
     memset(g_guards, 0, sizeof g_guards);
     for (i = 0; i < MAX_FILMS; i++)
         Drop(&g_films[i]);
+}
+
+static int Without(BYTE **list, int n, const BYTE *who)
+{
+    int i, k = 0;
+    for (i = 0; i < n; i++)
+        if (list[i] != who)
+            list[k++] = list[i];
+    return k;
+}
+
+/* he is taken out of the level: nothing plays on him, and nobody's blow is for him any more */
+void MotionsGone(const BYTE *who)
+{
+    int i, k;
+    for (i = 0; i < FELLED; i++)
+        if (g_felled[i].who == who)
+            g_felled[i].who = NULL;
+    for (i = 0; i < STEADIES; i++)
+        if (g_steady[i].who == who)
+            g_steady[i].who = NULL;
+    for (i = 0; i < MAX_GUARDS; i++)
+        if (g_guards[i].who == who)
+            memset(&g_guards[i], 0, sizeof g_guards[i]);
+    for (i = 0; i < MAX_FILMS; i++)
+    {
+        Film *f = &g_films[i];
+        if (!f->order)
+            continue;
+        if (f->who == who)
+        {
+            Drop(f);
+            continue;
+        }
+        if (f->foe == who)
+        {
+            f->foe = NULL;
+            f->brushed = NULL;
+            f->bone = -1;
+        }
+        f->met = Without(f->who_met, f->met, who);
+        f->around = Without(f->who_around, f->around, who);
+        for (k = f->told; k < f->touched; k++)
+            if (f->who_touched[k] == who)
+            {
+                f->touched--;
+                memmove(&f->who_touched[k], &f->who_touched[k + 1], (f->touched - k) * sizeof f->who_touched[0]);
+                memmove(&f->power_touched[k], &f->power_touched[k + 1], (f->touched - k) * sizeof f->power_touched[0]);
+                memmove(f->where_touched[k], f->where_touched[k + 1], (f->touched - k) * sizeof f->where_touched[0]);
+                k--;
+            }
+    }
 }
 
 /* ------------------------------------------------------------------ his hands before him (0.9.77) */
@@ -1800,8 +1890,9 @@ static void OnBlows(BYTE *who, int step)
 
 static void OnStep(BYTE *who)
 {
-    /* on his way out of the level (the thread that draws takes him away when it can): his mind would put him back among those who stand in it */
-    if (U32AT(who, 8) & 0x80000)
+    /* on his way out of the level (the thread that draws takes him away when it can): his mind would put him back among those who stand in it. One who falls where there is no floor has the same mark, and his steps
+       go on: in them the game counts how long he falls, and takes him for dead at the end of it (FUN_100168bc0; SEEN: without them he fell for ever) */
+    if ((U32AT(who, 8) & 0x80000) && U32AT(who, 0x11A4) != 2 && U32AT(who, 0x11A4) != 3)
         return;
     if (PuppetStep(who))
         return;

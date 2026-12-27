@@ -75,7 +75,7 @@ static void MorePages(BYTE *terrain, DWORD level)
 {
     Page **list = (Page **)PTRAT(terrain, FREE_LIST);
     int n = (int)U32AT(terrain, FREE_COUNT), i;
-    if (!list || !g_seen_far || GetTickCount() - g_seen_far > 1000)
+    if (!list || !g_seen_far || Elapsed(GetTickCount(), g_seen_far) > 1000)
         return;
     if (terrain != g_given_to || level != g_given_in)
     {

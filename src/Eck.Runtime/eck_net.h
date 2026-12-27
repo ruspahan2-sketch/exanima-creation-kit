@@ -4,13 +4,13 @@
 #include "eck_wire.h"
 
 /* what a packet of snapshots is made of: whose the next one is, then his number — of things the time — then what is told of it */
-enum { OF_PLAYER = 1, OF_CREATURE, OF_THING };
+enum { OF_PLAYER = 1, OF_CREATURE, OF_THING, OF_HAND };
 
 /* messages that come whole and in order */
 enum
 {
     SAY_LOOK = WIRE_OWN, SAY_WHERE, SAY_BLOW, SAY_STEP, SAY_WHO, SAY_BEING, SAY_TIME, SAY_SOUND,
-    SAY_ASK, SAY_ALL, SAY_REST, SAY_NEW, SAY_GONE, SAY_LOCK, SAY_WANT, SAY_HOLDS, SAY_GO, SAY_SKY
+    SAY_ASK, SAY_ALL, SAY_REST, SAY_NEW, SAY_GONE, SAY_LOCK, SAY_WANT, SAY_HOLDS, SAY_GO, SAY_SKY, SAY_PEOPLE, SAY_PRICE
 };
 
 /* eck_net.c */
@@ -23,21 +23,46 @@ int Sane(const float *v, int n, float most);
 int ItemRead(DWORD id, const BYTE **data, DWORD *size, DWORD *flags);
 int ItemWhole(const BYTE *data, DWORD size);
 DWORD ItemAdd(const BYTE *data, DWORD size, DWORD flags);
+void ItemWrite(DWORD id, const BYTE *data, DWORD size);  /* what is written of it becomes this */
 BYTE *NetMine(void);                                    /* this player's own body */
 int NetLed(const BYTE *who);                            /* 1 — another game counts this character */
 int NetHere(int place);                                 /* 1 — that player is in the same level */
-int NetOwns(DWORD number);                              /* 1 — the number of a thing that is here only on a body another copy counts */
 int NetInside(const float place[3]);                    /* 1 — in the grid of the level */
 int NetTell(void);                                      /* how much of what happens goes into the log */
 int NetEvery(void);                                     /* a snapshot once in so many steps */
-int NetDelay(void);                                     /* it is shown so many milliseconds later */
+int NetLag(int place);                                  /* what comes from that player is shown so many milliseconds later */
+int NetAwake(const BYTE *who, int near_);               /* eck_awake.c: 1 — he is to be in the world here, 0 — not; -1 — no other game counts him; -2 — he goes */
+void NetPlace(BYTE *who);                               /* where the host has him: he comes back into the world */
 int NetPlay(int place, double *play);                   /* 1 — the moment of that player's world that is shown now, by his body */
 BYTE *NetBody(int from, int of, DWORD id);              /* the body here of whom another game speaks of; NULL — there is none */
 int NetNumber(const BYTE *who, DWORD *id);              /* the other way, of one who is counted here: OF_PLAYER, OF_CREATURE */
 int NetAny(const BYTE *who, DWORD *id);                 /* of anybody */
+void NetGiven(int from, int given);                     /* a word for the player: another has put something into his bag, or has taken it */
+void NetTellPeople(int to);                             /* the host: who is in the level, to one who comes */
+BYTE *NetCounts(DWORD number);                          /* the host: the creature of that number whom he counts */
+float NetRaised(const BYTE *who);                       /* how far a player who lies there has been raised, 0…1 */
+void NetPrice(void);                                    /* this player has been saved from the depth: the host pays */
+const char *NetText(const char *what);                  /* the words of a line «say» of the file */
+int NetWaits(char *out, int size);                      /* 1 — the world stands till the others have come into the level: the words of it */
+void NetSay(const char *what, const char *name);        /* they are shown to the player; «%» is the name */
+
+/* eck_fallen.c: whoever is struck down is raised, searched, dragged by his friends */
+int FallenBegin(BYTE *image);
+void FallenLevel(void);
+void FallenStep(BYTE *me, BYTE *scene, DWORD now);      /* before each step of the world */
+int FallenShot(BYTE *out);                              /* goes with every snapshot of this player: the bytes it took */
+int FallenHeard(int from, DWORD id, const BYTE *p, int size);
+float FallenRaised(void);
+void FallenPrice(int whose);
+
+/* eck_awake.c: the creatures of the host are awake round everybody who plays, not round him alone */
+int AwakeBegin(BYTE *image);
+void AwakeLevel(void);
+void AwakeStep(BYTE *scene, int together);              /* before each step of the world */
+int AwakeTurns(const BYTE *who);                        /* 1 — he is about to come into the world or to leave it: a job of the main thread has his address */
 
 /* eck_things.c: the things of the level and its doors. Whoever touches a thing leads it; everybody else sees it where he has it */
-void ThingsBegin(BYTE *image);
+int ThingsBegin(BYTE *image);                           /* 1 — they go round; so do the stores */
 void ThingsLevel(BYTE *scene);                          /* another level, or none */
 void ThingsStep(DWORD now);                             /* before each step of the world */
 void ThingsHeard(int from, int type, const BYTE *data, int size);
@@ -45,13 +70,19 @@ int ThingsShot(int from, DWORD time, const BYTE *data, int size);   /* the bytes
 void ThingsGone(int place);                             /* a player has gone, or is in another level */
 
 /* eck_stores.c: what chests and people hold */
-void StoresBegin(BYTE *image);
+int StoresBegin(BYTE *image);
+DWORD StoreTag(void);                                   /* the first half of the names this copy gives */
+void StoreName(DWORD here, DWORD *tag, DWORD *number);  /* the name of a thing by its number here */
+void StoreSame(DWORD tag, DWORD number, DWORD here);    /* a thing another copy tells of is this one */
+DWORD StoreNumber(DWORD tag, DWORD number, const BYTE *data, DWORD size, DWORD flags);     /* main thread: the number here of what has that name, with what is written of it; a new one if there is none */
 void StoresLevel(BYTE *scene);
-void StoresTell(int to, BYTE *scene, DWORD one);        /* all of it to one who comes; one — only what this character holds */
+void StoresTell(int to, BYTE *scene, DWORD one);        /* all of the level to one who comes; without a level: what this character holds; 0 — what this player does */
 void StoresHeard(int from, const BYTE *data, int size);
+LONG StoresUnseen(BYTE *who);                           /* the windows that show him are shut, in the main thread; StoresNotSeen — it is done */
+int StoresNotSeen(LONG asked);
+int StoresSearches(void);                               /* the place of the player whose things this one looks through where he lies; -1 — nobody's */
 void LaterBegin(void);
 void LaterWatch(void);
 void Later(JobFn fn, void *data);                       /* a job for the main thread */
 int WorkerIdle(void);                                    /* main thread: 1 — the records of things may be written, things and characters made */
 int LeavesNow(void);                                     /* 1 — an object may leave the scene */
-DWORD StoreNumber(DWORD number, const BYTE *data, DWORD size, DWORD flags);     /* main thread: the number here of a record of another copy's thing */

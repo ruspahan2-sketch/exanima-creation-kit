@@ -36,8 +36,11 @@ int VaultBegin(const Cell *cells, int count, const Room *rooms, const DWORD *roo
 /* a thing that stands in the level: its name, the middle and half the size of the box round it in its own axes, those axes (three rows, the place) */
 void VaultBears(const char *name, const void *model, const float *middle, const float *half, const float *way);
 void VaultHill(const Point *corners, int count); /* what lies over the tops of a level under the open sky, corner by corner */
+/* a level under the ground of which some rooms lie under the open sky (of each room, 1 - it does; it must stay till VaultEnd): they get no tops, and the others are looked at from there from outside */
+void VaultSky(const BYTE *open);
 void VaultRise(void);
 int VaultShape(const Cell *cell, int bands);    /* corners of its triangles, three to each; the side that is seen has a x b towards the eye. bands - with the band of stone over the walls */
+int VaultOuter(const Cell *cell, int corners);  /* the shape that has just been made becomes its own other side, for who looks at it from there; how many corners it has */
 int VaultPillars(void);
 const char *VaultTold(void);                    /* a word about it for the log */
 void VaultSay(const Wall *wall);

@@ -54,6 +54,7 @@ static const Site Places[] = {
     {"TalkShut", 0x1BFFD0, 24, "48 8D 64 24 D8 48 83 3D 53 08 33 00 00 74 15 48 8B 05 4A 08 33 00 48 C7"},
     {"TwiceCall", 0x11DE94, 16, "48 89 F9 E8 F4 FC FF FF 84 C0 74 10 48 89 D9 B2"},
     {"TwiceBag", 0x11DB90, 24, "55 48 89 E5 48 8D 64 24 90 48 89 4D F8 C6 45 F4 00 48 8B 45 F8 48 8B 80"},
+    {"BagOf", 0x139A50, 24, "53 57 56 41 54 48 8D A4 24 68 FF FF FF 49 89 CC 40 88 D6 48 8D 4C 24 28"},
     {"Meets", 0x1BD210, 24, "55 48 89 E5 48 8D A4 24 40 FF FF FF 48 89 9D 60 FF FF FF 48 89 BD 68 FF"},
     {"TalkList", 0x1C3530, 24, "53 57 56 48 8D 64 24 E0 48 89 CB 89 D6 E8 4E BB EF FF 48 89 C7 48 85 C0"},
     {"NextRole", 0x111440, 24, "0F B6 41 0A C1 E0 02 21 C0 48 8D 51 0C 48 01 D0 C3 00 00 00 00 00 00 00"},
@@ -331,6 +332,10 @@ typedef struct { BYTE *who; int mood, seen; float far_, top; } Shown;
 static Shown g_shown[2][MAX_SHOWN];
 static int g_shown_count[2];
 static volatile LONG g_shown_now;
+static struct { DWORD locale; BYTE *first; } g_shown_in[2];   /* the level they were seen in */
+
+/* The scene of a new level may lie where that of the old one was, and its first pictures come before the first step of its world: those of the list are no more then (SEEN: a fault in Draw as a level changed) */
+static BYTE *FirstOf(BYTE *scene) { return PTRAT(scene, 0x3C8) ? PTRAT(PTRAT(scene, 0x3C8), 0) : NULL; }
 
 /* how high the highest part of his body is over the middle of it (+0xB34); nothing sensible — as a man's */
 static float Top(BYTE *who)
@@ -347,6 +352,21 @@ static float Top(BYTE *who)
     return top > 20 && top < 400 ? top : 75;
 }
 
+
+static BYTE *volatile g_pointed;    /* who is under the cursor */
+
+/* he is taken out of the level: no bar is drawn over him any more */
+void PlayGone(const BYTE *who)
+{
+    int i, k;
+    for (k = 0; k < 2; k++)
+        for (i = 0; i < MAX_SHOWN; i++)
+            if (g_shown[k][i].who == who)
+                g_shown[k][i].who = NULL;
+    if (g_pointed == who)
+        g_pointed = NULL;
+}
+
 static void Look(BYTE *scene, BYTE *player, BYTE *own)
 {
     typedef char (*SeesFn)(void *data, const float *from, const float *to);
@@ -358,7 +378,8 @@ static void Look(BYTE *scene, BYTE *player, BYTE *own)
         Shown s;
         float x, z;
         int at;
-        if (all[i] == player || Down(all[i]) || F32AT(all[i], 0x103C) <= 0)
+        /* (another player is shown where he lies as well) */
+        if (all[i] == player || (Down(all[i]) && !NetNameOf(all[i])) || F32AT(all[i], 0x103C) <= 0)
             continue;
         x = F32AT(all[i], 0xB34) - F32AT(player, 0xB34);
         z = F32AT(all[i], 0xB3C) - F32AT(player, 0xB3C);
@@ -384,6 +405,8 @@ static void Look(BYTE *scene, BYTE *player, BYTE *own)
         to[i].seen = !eyes || !PTRAT(eyes, 0x350) || ((SeesFn)PTRAT(eyes, 0x350))(PTRAT(eyes, 0x358), (float *)(player + 0xB58), (float *)(who + 0xB58));
     }
     g_shown_count[next] = k;
+    g_shown_in[next].locale = *(DWORD *)GAME(LOCALE);
+    g_shown_in[next].first = FirstOf(scene);
     InterlockedExchange(&g_shown_now, next);
 }
 
@@ -477,7 +500,6 @@ static char Tick(void *data)
 /* ------------------------------------------------------------------ drawing: the thread that draws, inside the game's own bars */
 
 static float g_alpha;
-static BYTE *volatile g_pointed;    /* who is under the cursor */
 static DWORD g_said, g_said_what;   /* a word on the screen: when, which */
 static char *volatile g_said_words;  /* one of another part of the module (0.9.72); else that of g_said_what */
 
@@ -823,6 +845,16 @@ static void Over(BYTE *view, Shown *s, int pointed)
         else
             Say(&l, "%s", name ? name : "");
         Write(p[0] - Wide(font, &l) / 2.0f, y - 3, &l, white, words);
+        if (friend_ && Down(who))
+        {
+            char lies[96];
+            if (FallenWords(who, lies, sizeof lies))
+            {
+                Say(&l, "%s", lies);
+                Write(p[0] - Wide(font, &l) / 2.0f, y - 3 - (int)U32AT(font, 0xC) - 1, &l, sells, 1);
+                y -= (int)U32AT(font, 0xC) + 1;
+            }
+        }
         if (pointed && s->mood != MOOD_OWN && !friend_ && !NetGuest() && g_key_body && g_say[SAY_ENTER])
         {
             Say(&l, "%s", SAY(SAY_ENTER));
@@ -870,14 +902,22 @@ static char Greets(void *data)
     return 0;
 }
 
+/* another player (0.9.81): his figure and his bag, as the game opens those of a companion. What is put there is his: eck_stores.c tells him */
+static int IsFriend(BYTE *who) { return who && NetNameOf(who) && !Down(who); }
+
 static void AskTalk(BYTE *who)
 {
+    if (IsFriend(who))
+    {
+        ((void (*)(BYTE *, int, void *, __int64))GAME(0x139A50))(who, 1, NULL, 0);
+        return;
+    }
     if (who && TradeWith(who) == 1)
     {
         TradeAsk(who);
         return;
     }
-    if (!who || !g_talk || *GAME(TALK_OPEN) || (g_talk_with && !(g_talk_told && GetTickCount() - (DWORD)g_talk_told > 1000)))
+    if (!who || !g_talk || *GAME(TALK_OPEN) || (g_talk_with && !(g_talk_told && Elapsed(GetTickCount(), (DWORD)g_talk_told) > 1000)))
         return;
     g_talk_told = 0;
     g_talk_with = who;
@@ -889,6 +929,8 @@ static void AskTalk(BYTE *who)
 static BYTE OnTwice(BYTE *object)
 {
     BYTE bag = ((BYTE(*)(BYTE *))GAME(0x11DB90))(object);
+    if (!bag && IsFriend(PTRAT(object, 0x160)))
+        return 1;
     if (!bag)
         AskTalk(PTRAT(object, 0x160));
     return bag;
@@ -931,7 +973,7 @@ int PlayTalks(void)
 /* he has not begun it himself: what the player may say to him, as by the key T (whoever is nearest to the cursor) */
 static void Talks(BYTE *player)
 {
-    if (!g_talk_with || !g_talk_told || GetTickCount() - (DWORD)g_talk_told < 200)
+    if (!g_talk_with || !g_talk_told || Elapsed(GetTickCount(), (DWORD)g_talk_told) < 200)
         return;
     if (!PTRAT(player, 0x1310) && !*GAME(TALK_OPEN) && PTRAT(GAME(CONTROLLER), 0))
     {
@@ -1140,14 +1182,18 @@ static void Draw(BYTE *view)
             PTRAT(view, 0x248) = (BYTE *)OnKey;
         if (view && player && *GAME(HUD_SHOWN) && *(volatile DWORD *)GAME(IN_LEVEL) && g_scene && SceneOf(player) == g_scene && PTRAT(view, 0x1C0))
         {
+            if (g_shown_in[now].locale != *(DWORD *)GAME(LOCALE) || g_shown_in[now].first != FirstOf(g_scene))
+                n = 0;
             Talks(player);
             ((PointerFn)GAME(0x2141E0))(PTRAT(GAME(THEME), 0));
             ((AlphaFn)GAME(0x214260))(1, 1);
-            for (i = 0; i < n && (g_key_body || g_talk) && mouse; i++)
+            for (i = 0; i < n && (g_key_body || g_talk || NetOn()) && mouse; i++)
             {
                 /* the one whose body the cursor touches: the way from his head to his feet, a little wider than he is */
                 float head[3], feet[3], a[3], b[3], mx = (float)(int)U32AT(mouse, 0x18), my = (float)(int)U32AT(mouse, 0x1C), dx, dy, t, far_, wide;
                 BYTE *who = g_shown[now][i].who;
+                if (!who)
+                    continue;
                 memcpy(head, who + 0xB34, 12);
                 memcpy(feet, who + 0xADC, 12);
                 if (!g_shown[now][i].seen || Down(who) || !OnScreen(view, head, a) || !OnScreen(view, feet, b))
@@ -1163,25 +1209,30 @@ static void Draw(BYTE *view)
                     near_ = far_ / wide, best = who;
             }
             g_pointed = best;
-            if (g_talk && mouse)
+            if ((g_talk || NetOn()) && mouse)
                 Clicks(player, mouse);
             /* the name of the one under the cursor without a bar — only for whoever can take his body */
             /* (the window of the trade is dark glass: what is written under it is seen through it) */
             for (i = n - 1; i >= 0 && !TradeIsOpen(); i--)
-                if ((best == g_shown[now][i].who && (g_bars || g_key_body || TradeWith(best))) || (g_bars && g_shown[now][i].seen) || NetNameOf(g_shown[now][i].who))
-                    Over(view, &g_shown[now][i], best == g_shown[now][i].who);
+            {
+                Shown s = g_shown[now][i];
+                if (s.who && ((best == s.who && (g_bars || g_key_body || TradeWith(best))) || (g_bars && s.seen) || NetNameOf(s.who)))
+                    Over(view, &s, best == s.who);
+            }
             if (!first)
                 first = GetTickCount() | 1;
             /* (the window of the places for the saves would let the words through, and that of the skills, the key K) */
             if (font && !SlotsShown() && !PTRAT(GAME(SKILLS), 0))
             {
                 static const Rgba pale = {214, 220, 230, 255};
-                DWORD t = GetTickCount() - first;
+                DWORD t = Elapsed(GetTickCount(), first);
                 Line l;
-                char *text = NULL;
+                char *text = NULL, waits[160];
                 float a = 1;
-                if (g_said && GetTickCount() - g_said < 2500)
-                    text = g_said_words ? g_said_words : SAY(g_said_what), a = min(1, (2500 - (GetTickCount() - g_said)) / 500.0f);
+                if (NetWaits(waits, sizeof waits))
+                    text = waits;
+                else if (g_said && Elapsed(GetTickCount(), g_said) < 2500)
+                    text = g_said_words ? g_said_words : SAY(g_said_what), a = min(1, (2500 - (int)Elapsed(GetTickCount(), g_said)) / 500.0f);
                 /* (the open bag would lie over it) */
                 else if (t < 18000 && !TradeIsOpen() && !(PTRAT(GAME(PLAYER), 0) && ((BYTE * (*)(BYTE *)) GAME(0x132910))(PTRAT(GAME(PLAYER), 0))))
                 {

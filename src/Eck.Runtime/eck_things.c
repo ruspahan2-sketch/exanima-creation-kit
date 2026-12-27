@@ -14,6 +14,7 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <math.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "eck_net.h"
@@ -48,6 +49,7 @@ static const Site Places[] = {
     {"HandsOff", 0x1368F0, 24, "55 48 89 E5 48 8D 64 24 80 48 89 5D B0 48 89 75 B8 48 89 4D F8 48 C7 45"},
     {"ForgetTouches", 0x877E0, 24, "57 56 31 D2 4C 8B 81 E8 00 00 00 E9 74 00 00 00 49 8B 88 A0 01 00 00 48"},
     {"Wake", 0x8ADE0, 24, "53 57 56 41 54 48 8D 64 24 D8 48 89 CB 89 D6 80 BB 40 04 00 00 00 74 14"},
+    {"Tires", 0x8AF20, 24, "53 57 56 41 54 48 8D 64 24 D8 48 89 CB 89 D6 29 73 14 83 7B 14 02 7D 08"},
     {"ThingStep", 0x88D30, 24, "53 57 56 48 8D A4 24 30 FF FF FF 66 0F 7F B4 24 B0 00 00 00 66 44 0F 7F"},
     {"DoorStep", 0x14D680, 24, "53 57 56 48 8D 64 24 80 66 0F 7F 74 24 50 66 44 0F 7F 44 24 60 66 44 0F"},
     {"LeverStep", 0x14B630, 24, "53 56 48 8D 64 24 98 66 0F 7F 74 24 40 66 44 0F 7F 44 24 50 48 89 CE E8"},
@@ -69,10 +71,10 @@ typedef struct
 {
     BYTE *volatile body;            /* NULL — it is gone, or is not made here yet */
     DWORD key;                      /* what it is: its name, its number in the game's lists, its kind */
-    WORD id;
+    WORD id, up;                    /* up — of the level's own: so many places before it stands the one it is a part of (0 — of none) */
     BYTE kind, by, turn;            /* A_…; who leads it; how many times the lead has changed hands */
     BYTE grip, marks;               /* how he holds it; the marks last told */
-    BYTE mine, told, still, blend, lock;
+    BYTE mine, told, still, blend, lock, puts;      /* puts — how often it has been put in vain where another has it */
     short track;
     DWORD touched, heard;           /* when it was last held here (and how: mine); when it was last told of */
     float place[3], turned[4];      /* the last word: where it is — told by this copy, or to it */
@@ -91,12 +93,12 @@ typedef struct
 #pragma pack(push, 1)
 typedef struct { WORD id; BYTE turn, marks; float place[3]; BYTE turned[6]; } Word_;
 typedef struct { DWORD time; Word_ w; } Rest;
-typedef struct { DWORD key, look; BYTE by; Word_ w; } Entry;     /* look — what is written of it, when the game has made it up: another copy has made up another */
+typedef struct { DWORD key, look, number; WORD up; BYTE by; Word_ w; } Entry;     /* look — what is written of it, when the game has made it up: another copy has made up another; up — as in Thing; number — of its record */
 typedef struct
 {
     Word_ w;
     BYTE by, of, hand, rest;        /* of — OF_…: it has fallen out of the hand of that one; 0 — it has not */
-    DWORD who, number, amount, flags, size;
+    DWORD who, tag, number, amount, flags, size;    /* tag, number — its name (StoreName) */
     BYTE data[1];
 } New;
 #pragma pack(pop)
@@ -115,7 +117,7 @@ static int g_asked[MAX_PLAYERS];
 static __declspec(thread) int g_quiet;      /* this thread does what another copy has told: it is not to be told back */
 static __declspec(thread) int g_making;     /* the number of the thing it is making */
 
-typedef struct { BYTE *body; DWORD key; float place[3]; } Found;
+typedef struct { BYTE *body; DWORD key; int up; float place[3]; } Found;     /* up — so many places before it stands the one it is a part of; 0 — it is by itself */
 static Found *g_found;
 static int g_found_count;
 
@@ -203,6 +205,9 @@ static void PoseOf(const BYTE *body, float place[3], float turned[4])
     OfRows((const float *)(body + 0x2A0), turned);
 }
 
+/* the pieces of a wall that has not fallen yet, a coffin nobody has touched: the game gives such a body its place with its first step, till then it is nought (SEEN), and the object is where the level has it */
+static int Nowhere(const float place[3]) { return place[0] == 0 && place[1] == 0 && place[2] == 0; }
+
 /* the pose it has now is the one that is known of it */
 static void Here(Thing *t)
 {
@@ -236,7 +241,7 @@ static void Marked(BYTE *body, DWORD bits, int on, int depth)
 
 /* ------------------------------------------------------------------ the walk along the level */
 
-static void Walk(BYTE *node, int depth)
+static void Walk(BYTE *node, int depth, int of)
 {
     BYTE *body = PTRAT(node, 0x160);
     int n = (int)U32AT(node, 0x118), i, kind = body ? KindOf(body) : 0;
@@ -244,9 +249,11 @@ static void Walk(BYTE *node, int depth)
         return;
     if (kind && g_found_count < MOST_THINGS - MOST_NEW)
     {
-        Found *f = &g_found[g_found_count++];
+        Found *f = &g_found[g_found_count];
         DWORD number = U32AT(node, 0x180);
         f->body = body;
+        f->up = of >= 0 ? g_found_count - of : 0;
+        of = g_found_count++;
         /* (a number of the save's own is another in every copy) */
         number = number & 0xC0000000 ? 0x80000000 : number;
         f->key = Hash(Hash(Hash(2166136261u, node + 0x140, 16), &number, 4), &kind, 4);
@@ -256,7 +263,7 @@ static void Walk(BYTE *node, int depth)
     {
         BYTE *next = PTRAT(PTRAT(node, 0x120), i * 8);
         if (next)
-            Walk(next, depth + 1);
+            Walk(next, depth + 1, of);
     }
 }
 
@@ -270,7 +277,7 @@ static void Look(BYTE *scene)
     __try
     {
         /* (the first of the scene's sectors holds the others) */
-        Walk(PTRAT(PTRAT(scene, 0x3C8), 0), 0);
+        Walk(PTRAT(PTRAT(scene, 0x3C8), 0), 0, -1);
     }
     __except (EXCEPTION_EXECUTE_HANDLER)
     {
@@ -437,7 +444,7 @@ static int Told(int from, const Word_ *w, DWORD time, int last)
     {
         Marks(t, w->marks);
         if (!(U32AT(t->body, 8) & 4))
-            Wake(t->body, 60);
+            Wake(t->body, 16 + NetLag(from) / 12);
     }
     return 1;
 }
@@ -472,7 +479,7 @@ static void Clocks(DWORD now)
         passed = 12;
     for (i = 0; i < MAX_PLAYERS; i++)
     {
-        double want = (double)g_clock[i].newest - NetDelay(), lack;
+        double want = (double)g_clock[i].newest - NetLag(i), lack;
         if (NetPlay(i, &g_clock[i].play))
         {
             g_clock[i].playing = 1;
@@ -820,7 +827,7 @@ static char TellNew(void *data)
         if (node && U32AT(node, 0x180))
         {
             const BYTE *record = NULL;
-            DWORD number = U32AT(node, 0x180), size = 0, flags = 0;
+            DWORD number = U32AT(node, 0x180), size = 0, flags = 0, name[2];
             New *m;
             if ((number & 0xC0000000) && !ItemRead(number, &record, &size, &flags))
                 number = size = 0;
@@ -832,7 +839,9 @@ static char TellNew(void *data)
                 m->of = a->of;
                 m->hand = a->hand;
                 m->who = a->who;
-                m->number = number;
+                StoreName(number, &name[0], &name[1]);
+                m->tag = name[0];
+                m->number = name[1];
                 m->amount = U32AT(node, 0x184);
                 m->flags = flags;
                 m->size = size;
@@ -991,11 +1000,12 @@ static char Sweep(void *data)
     return 0;
 }
 
-/* out of the level: from now on nobody touches it and the world does not count it (0x805, as what the mouse holds); then the scene lets it go. What somebody has in his hands goes only with him */
+/* out of the level: from now on nobody touches it and the world does not count it (0x805, as what the mouse holds); then the scene lets it go. What somebody has in his hands goes only with him, and a link of
+   a chain or the handle of a bucket with the whole of it: the game takes no part out of its parent's list (+0x438). SEEN: such a list went on pointing at what was no more, and whoever read it fell */
 static void Away(Thing *t)
 {
     BYTE *body = t->body, *node = body ? PTRAT(body, 0x18) : NULL, *hand = PTRAT(GAME(HAND), 0), *world = body ? PTRAT(body, 0x4D0) : NULL;
-    if (!node || (KindOf(body) == A_PART && PTRAT(body, 0x580) != body))
+    if (!node || (KindOf(body) == A_PART && PTRAT(body, 0x580) != body) || (PTRAT(body, 0x420) && PTRAT(body, 0x420) != body))
         return;
     if (hand && PTRAT(hand, 0x10) == node)
     {
@@ -1052,7 +1062,7 @@ static char Make(void *data)
         if (g_ready && me && t && !t->body)
         {
             if (m->size)
-                number = StoreNumber(m->number, m->data, m->size, m->flags);
+                number = StoreNumber(m->tag, m->number, m->data, m->size, m->flags);
             object = number ? ((BYTE * (*)(DWORD, DWORD, BYTE *)) GAME(0x11CEE0))(number, m->amount, PTRAT(PTRAT(me, 0x18), 0x130)) : NULL;
             model = object ? PTRAT(object, 0x138) : NULL;
             if (!model || !PTRAT(model, 0x160) || (U32AT(PTRAT(model, 0x160), 0xC) & 0x10000000) == 0)
@@ -1100,7 +1110,7 @@ static char Renumber(void *data)
     {
         Thing *t = g_ready ? Numbered(a->m.w.id) : NULL;
         BYTE *node = t && t->body ? PTRAT(t->body, 0x18) : NULL;
-        DWORD number = node && a->m.size ? StoreNumber(a->m.number, a->m.data, a->m.size, a->m.flags) : a->m.number;
+        DWORD number = node && a->m.size ? StoreNumber(a->m.tag, a->m.number, a->m.data, a->m.size, a->m.flags) : a->m.number;
         if (NetTell() > 2)
             Log("things %X is %X, here %X -> %X", a->m.w.id, a->m.number, node ? U32AT(node, 0x180) : 0, number);
         if (node && number)
@@ -1174,8 +1184,7 @@ static void HeardNew(int from, const BYTE *data, int size)
     if (held)
     {
         /* his record forgets it, as after a fall (FUN_100156480): else it would be found on him once more */
-        if (m->of == OF_CREATURE)
-            Later((JobFn)GAME(0x1368F0), who);
+        Later((JobFn)GAME(0x1368F0), who);
         Comes(held, m->w.id);
         PoseOf(held, t->from, t->from_turn);
         t->blend = 12;
@@ -1186,27 +1195,117 @@ static void HeardNew(int from, const BYTE *data, int size)
         Log("things %X of %d %s", m->w.id, from, held ? "falls out of a hand" : "is made");
 }
 
+/* ------------------------------------------------------------------ a guest: where the host has them */
+
+/* The two levels may come out of two stories: hundreds of things stand elsewhere. Woken all at once they are more than the world can step (SEEN: 1600 of them, and the clock of the guest's world went at a tenth of
+   its pace from then on). So they are put there a hundred at a time, touch nothing on the way, and sleep as soon as they are there */
+#define PUT_AT_ONCE 120
+static WORD g_put[MOST_THINGS], g_putting[PUT_AT_ONCE];
+static int g_put_count, g_put_next, g_putting_count, g_put_age;
+
+static void Puts(void)
+{
+    int i;
+    if (g_putting_count)
+    {
+        if (++g_put_age < 4)
+            return;
+        for (i = 0; i < g_putting_count; i++)
+        {
+            Thing *t = &g_things[g_putting[i]];
+            BYTE *root = t->body ? PTRAT(t->body, 0x420) : NULL;
+            if (!t->body)
+                continue;
+            if (!(t->marks & M_THIN))
+                Marked(t->body, NO_TOUCH, 0, 0);
+            if (t->by != g_me && t->grip == LEFT)
+                ((void (*)(BYTE *, int))GAME(0x8AF20))(root ? root : t->body, 1000);
+        }
+        g_putting_count = 0;
+    }
+    for (; g_put_next < g_put_count && g_putting_count < PUT_AT_ONCE; g_put_next++)
+    {
+        Thing *t = &g_things[g_put[g_put_next]];
+        if (!t->body || t->by == g_me)
+            continue;
+        Marked(t->body, NO_TOUCH, 1, 0);
+        Wake(t->body, 8);
+        g_putting[g_putting_count++] = g_put[g_put_next];
+    }
+    g_put_age = 0;
+    if (g_put_next == g_put_count)
+        g_put_count = g_put_next = 0;
+}
+
+/* What lies still and is another's has to lie where he has it, whatever has become of a word on its way: all of them are looked through, a few at a step, and what does not is put there again */
+static void Audit(void)
+{
+    static int at, off;
+    int n;
+    if (g_put_count || g_putting_count)
+        return;
+    for (n = 0; n < 24 && g_count; n++)
+    {
+        Thing *t;
+        float place[3], turned[4], dot = 0, near_;
+        int k;
+        if (++at >= g_count)
+        {
+            if (off && NetTell())
+                Log("things %d were not where they are to be", off);
+            at = off = 0;
+        }
+        t = &g_things[at];
+        if (!t->body || t->by == g_me || t->grip != LEFT || t->track >= 0 || t->blend || t->puts > 4 || KindOf(t->body) == A_PART || (t->marks & M_THIN) || Nowhere(t->place))
+            continue;
+        /* (rubble and boards that are a part of the building: such a body is in no world, what it says of its place means nothing) */
+        if (!PTRAT(t->body, 0x4D0))
+            continue;
+        PoseOf(t->body, place, turned);
+        for (k = 0; k < 4; k++)
+            dot += turned[k] * t->turned[k];
+        /* (among others that lie as close as here it is pushed off its place a little however often it is put there) */
+        near_ = t->puts ? 4.0f : 1.0f;
+        if (fabsf(place[0] - t->place[0]) < near_ && fabsf(place[1] - t->place[1]) < near_ && fabsf(place[2] - t->place[2]) < near_ && fabsf(dot) > (t->puts ? 0.999f : 0.9999f))
+        {
+            t->puts = 0;
+            continue;
+        }
+        if (++t->puts == 5)
+        {
+            BYTE *b = t->body, *root = PTRAT(b, 0x420), *up = PTRAT(b, 0x428);
+            Log("things %X %.16s does not go: %.0f %.0f %.0f, to be %.0f %.0f %.0f, turn %.4f kind %d marks %X %X root %d up %d hangs %d ties %d", t->id, PTRAT(b, 0x18) + 0x140, place[0], place[1], place[2], t->place[0], t->place[1],
+                t->place[2], dot, t->kind, U32AT(b, 8), U32AT(b, 0xC), root == b, up && up != b, U32AT(b, 0x430), U32AT(b, 0x31C));
+        }
+        off++;
+        g_put[g_put_count++] = (WORD)at;
+    }
+}
+
 /* ------------------------------------------------------------------ the list goes to whoever comes */
 
 static void TellAll(int to)
 {
-    BYTE *all = (BYTE *)malloc(4 + (size_t)g_level * sizeof(Entry));
-    Entry *e = (Entry *)(all + 4);
-    DWORD now = SIM_NOW();
+    BYTE *all = (BYTE *)malloc(8 + (size_t)g_level * sizeof(Entry));
+    Entry *e = (Entry *)(all + 8);
+    DWORD now = SIM_NOW(), tag = StoreTag();
     int i;
     if (!all)
         return;
     memcpy(all, &g_level, 4);
+    memcpy(all + 4, &tag, 4);
     for (i = 0; i < g_level; i++, e++)
     {
         Thing *t = &g_things[i];
         memset(e, 0, sizeof *e);
         e->key = t->key;
+        e->up = t->up;
         e->by = t->by;
         if (t->body)
         {
             WordOf(t, &e->w, now);
             e->look = LooksOf(t->body);
+            e->number = U32AT(PTRAT(t->body, 0x18), 0x180);
         }
         else
         {
@@ -1215,7 +1314,7 @@ static void TellAll(int to)
             e->w.marks = M_GONE;
         }
     }
-    WireSay(to, SAY_ALL, all, 4 + g_level * (int)sizeof(Entry));
+    WireSay(to, SAY_ALL, all, 8 + g_level * (int)sizeof(Entry));
     free(all);
     for (i = g_level; i < g_count; i++)
         if (g_things[i].body)
@@ -1234,6 +1333,7 @@ static void Clear(void)
     for (i = 0; i < TRACKS; i++)
         g_tracks[i].thing = -1;
     memset(g_clock, 0, sizeof g_clock);
+    g_put_count = g_put_next = g_putting_count = 0;
     EnterCriticalSection(&g_event_lock);
     g_event_count = g_leaving_count = 0;
     LeaveCriticalSection(&g_event_lock);
@@ -1262,6 +1362,7 @@ static void Begin(void)
         Thing *t = &g_things[i];
         t->id = (WORD)i;
         t->track = -1;
+        t->up = (WORD)g_found[i].up;
         Entered(i, &g_found[i]);
         Here(t);
     }
@@ -1270,15 +1371,124 @@ static void Begin(void)
     Log("things %d", g_count);
 }
 
+typedef struct { float off; WORD of, here; } Match;
+
+static float Off(const Entry *e, const Found *f)
+{
+    float x = f->place[0] - e->w.place[0], y = f->place[1] - e->w.place[1], z = f->place[2] - e->w.place[2];
+    return x * x + y * y + z * z;
+}
+
+static int __cdecl Nearer(const void *a, const void *b)
+{
+    float x = ((const Match *)a)->off, y = ((const Match *)b)->off;
+    return x < y ? -1 : x > y;
+}
+
+/* Which thing of this copy is which of the host's: the same kind of thing at the same place first, and of what is left the nearest two of a kind, then the next nearest. The places in the two walks say nothing: in
+   levels of two stories one thing more or less shifts all that come after it (SEEN: one door was taken for another, and no door leaves its hinges to stand in another's doorway: 320 things stood elsewhere for good).
+   What is a part of a thing (the three lumps of a sack) goes with it, and is not looked for by itself (SEEN: a heap of sacks that never lay still, a lump of one held to be a lump of its neighbour) */
+static const Entry *g_of;
+static int g_of_count, g_to[MOST_THINGS];       /* the host's list; the thing here of every one of it, −1 — there is none */
+static BYTE *g_used;
+
+static void Same(int i, int k)
+{
+    int j, c;
+    g_used[k] = 1;
+    g_to[i] = k;
+    for (j = i + 1; j < g_of_count && g_of[j].up && j - g_of[j].up >= i; j++)
+    {
+        int of = g_to[j - g_of[j].up];
+        if (g_to[j] >= 0 || of < 0)
+            continue;
+        for (c = of + 1; c < g_found_count && g_found[c].up && c - g_found[c].up >= of; c++)
+            if (!g_used[c] && c - g_found[c].up == of && g_found[c].key == g_of[j].key)
+            {
+                g_used[c] = 1;
+                g_to[j] = c;
+                break;
+            }
+    }
+}
+
+/* the nearest two of a kind, then the next nearest; parts — also of what is a part of something */
+static void Nearest(const int *first, const int *next, int parts)
+{
+    Match *all = NULL;
+    int count = 0, room = 0, i, k;
+    for (i = 0; i < g_of_count; i++)
+        if (g_to[i] < 0 && !(g_of[i].w.marks & M_GONE) && (parts || !g_of[i].up))
+            for (k = first[g_of[i].key & 0xFFFF]; k >= 0; k = next[k])
+                if (!g_used[k] && g_found[k].key == g_of[i].key && (parts || !g_found[k].up))
+                {
+                    if (count == room)
+                    {
+                        Match *more = (Match *)realloc(all, (size_t)(room = room ? room * 2 : 4096) * sizeof *all);
+                        if (!more)
+                            break;
+                        all = more;
+                    }
+                    all[count].off = Off(&g_of[i], &g_found[k]);
+                    all[count].of = (WORD)i;
+                    all[count++].here = (WORD)k;
+                }
+    if (all)
+        qsort(all, count, sizeof *all, Nearer);
+    for (i = 0; i < count; i++)
+        if (g_to[all[i].of] < 0 && !g_used[all[i].here])
+            Same(all[i].of, all[i].here);
+    free(all);
+}
+
+static void Pairs(const Entry *e, int n, BYTE *used)
+{
+    int *next = (int *)malloc(((size_t)g_found_count + 1) * sizeof *next), *first = (int *)malloc(65536 * sizeof *first), i, k;
+    g_of = e;
+    g_of_count = n;
+    g_used = used;
+    for (i = 0; i < n; i++)
+        g_to[i] = -1;
+    if (next && first)
+    {
+        memset(first, -1, 65536 * sizeof *first);
+        for (k = g_found_count - 1; k >= 0; k--)
+        {
+            next[k] = first[g_found[k].key & 0xFFFF];
+            first[g_found[k].key & 0xFFFF] = k;
+        }
+        for (i = 0; i < n; i++)
+            if (!e[i].up && !(e[i].w.marks & M_GONE))
+                for (k = first[e[i].key & 0xFFFF]; k >= 0; k = next[k])
+                    if (!used[k] && !g_found[k].up && g_found[k].key == e[i].key && Off(&e[i], &g_found[k]) < 1)
+                    {
+                        Same(i, k);
+                        break;
+                    }
+        Nearest(first, next, 0);
+        Nearest(first, next, 1);
+        /* (one the host had and has no more is among what is left, if it is here at all) */
+        for (i = 0; i < n; i++)
+            if (e[i].w.marks & M_GONE)
+                for (k = first[e[i].key & 0xFFFF]; k >= 0 && g_to[i] < 0; k = next[k])
+                    if (!used[k] && g_found[k].key == e[i].key)
+                        Same(i, k);
+    }
+    free(next);
+    free(first);
+}
+
 /* a guest: the host's list; every thing of it is looked for among those of this copy, by what it is and where */
 static void All(const BYTE *data, int size)
 {
     int n, i, k, moved = 0, lost = 0, extra = 0, others = 0;
-    const Entry *e = (const Entry *)(data + 4);
+    const Entry *e = (const Entry *)(data + 8);
     BYTE *used;
+    DWORD tag;
     static WORD want[MOST_THINGS];
     memcpy(&n, data, 4);
-    if (n < 0 || n > MOST_THINGS - MOST_NEW || size != 4 + n * (int)sizeof *e)
+    memcpy(&tag, data + 4, 4);
+    if (n < 0 || n > MOST_THINGS - MOST_NEW || size != 8 + n * (int)sizeof *e)
         return;
     Clear();
     Look(g_scene);
@@ -1293,41 +1503,18 @@ static void All(const BYTE *data, int size)
         t->id = (WORD)i;
         t->track = -1;
         t->key = e[i].key;
+        t->up = e[i].up;
         t->by = e[i].by < MAX_PLAYERS ? e[i].by : 0;
         t->turn = e[i].w.turn;
         memcpy(t->place, e[i].w.place, 12);
         GetTurn(e[i].w.turned, t->turned);
-        if (i < g_found_count && g_found[i].key == e[i].key)
-        {
-            used[i] = 1;
-            Entered(i, &g_found[i]);
-        }
     }
-    /* the two walks are not alike when the host's level comes out of a save: then the nearest of the same kind */
+    Pairs(e, n, used);
     for (i = 0; i < n; i++)
-    {
-        float best = 1e12f;
-        int at = -1;
-        if (g_things[i].body || (e[i].w.marks & M_GONE))
-            continue;
-        for (k = 0; k < g_found_count; k++)
-            if (!used[k] && g_found[k].key == e[i].key)
-            {
-                float x = g_found[k].place[0] - e[i].w.place[0], y = g_found[k].place[1] - e[i].w.place[1], z = g_found[k].place[2] - e[i].w.place[2];
-                if (x * x + y * y + z * z < best)
-                {
-                    best = x * x + y * y + z * z;
-                    at = k;
-                }
-            }
-        if (at >= 0)
-        {
-            used[at] = 1;
-            Entered(i, &g_found[at]);
-        }
-        else
+        if (g_to[i] >= 0)
+            Entered(i, &g_found[g_to[i]]);
+        else if (!(e[i].w.marks & M_GONE))
             want[lost++] = (WORD)i;
-    }
     InterlockedExchange(&g_ready, 1);
     for (i = 0; i < n; i++)
     {
@@ -1346,6 +1533,9 @@ static void All(const BYTE *data, int size)
             want[lost++] = (WORD)i;
             others++;
         }
+        else
+            /* (a chest, a sword: the two stories have given its record two numbers) */
+            StoreSame(tag, e[i].number, U32AT(PTRAT(t->body, 0x18), 0x180));
         if (t->kind == A_DOOR && t->lock != !!(e[i].w.marks & M_LOCKED))
             Locked(t, !!(e[i].w.marks & M_LOCKED));
         PoseOf(t->body, place, turned);
@@ -1353,9 +1543,11 @@ static void All(const BYTE *data, int size)
             dot += turned[k] * t->turned[k];
         if (e[i].w.marks & (M_THIN | M_FIXED))
             Marks(t, e[i].w.marks);
+        if (Nowhere(t->place))
+            continue;
         if (fabsf(place[0] - t->place[0]) > 0.3f || fabsf(place[1] - t->place[1]) > 0.3f || fabsf(place[2] - t->place[2]) > 0.3f || fabsf(dot) < 0.99999f)
         {
-            Wake(t->body, 60);
+            g_put[g_put_count++] = (WORD)i;
             moved++;
         }
     }
@@ -1391,7 +1583,7 @@ void ThingsHeard(int from, int type, const BYTE *data, int size)
     }
     if (type == SAY_ALL)
     {
-        if (g_me > 0 && from == 0 && size >= 4 && NetHere(0))
+        if (g_me > 0 && from == 0 && size >= 8 && NetHere(0))
             All(data, size);
         return;
     }
@@ -1484,6 +1676,32 @@ void ThingsLevel(BYTE *scene)
     StoresLevel(scene);
 }
 
+/* for the kit's own checks («tell 2» and more): the whole list, when somebody has put the question there */
+static void Dump(void)
+{
+    static DWORD last;
+    FILE *f;
+    int i;
+    if (GetTickCount() - last < 500)
+        return;
+    last = GetTickCount();
+    if (GetFileAttributesW(L"Userdata\\eck_things.ask") == INVALID_FILE_ATTRIBUTES || fopen_s(&f, "Userdata\\eck_things.new", "wb") || !f)
+        return;
+    for (i = 0; i < g_count; i++)
+    {
+        Thing *t = &g_things[i];
+        BYTE *b = t->body;
+        fprintf(f, "%d\t%X\t%.16s\t%d\t%d\t%d\t%d\t%.1f\t%.1f\t%.1f", i, t->id, b ? (char *)PTRAT(b, 0x18) + 0x140 : "-", t->kind, t->by, t->turn, t->grip, t->place[0], t->place[1], t->place[2]);
+        if (b)
+            fprintf(f, "\t%.1f\t%.1f\t%.1f\t%.1f\t%.1f\t%.1f\t%X\t%X\t%X\t%d", F32AT(b, 0x2C4), F32AT(b, 0x2C8), F32AT(b, 0x2CC), F32AT(b, 0xF0), F32AT(b, 0xF4), F32AT(b, 0xF8), U32AT(b, 8), U32AT(b, 0xC),
+                U32AT(PTRAT(b, 0x18), 0x180), U32AT(b, 0x14));
+        fprintf(f, "\n");
+    }
+    fclose(f);
+    DeleteFileW(L"Userdata\\eck_things.ask");
+    MoveFileExW(L"Userdata\\eck_things.new", L"Userdata\\eck_things.tsv", MOVEFILE_REPLACE_EXISTING);
+}
+
 void ThingsStep(DWORD now)
 {
     static DWORD asked, told;
@@ -1511,11 +1729,17 @@ void ThingsStep(DWORD now)
             if (g_asked[i] && NetHere(i))
             {
                 g_asked[i] = 0;
+                NetTellPeople(i);
                 TellAll(i);
                 StoresTell(i, g_scene, 0);
             }
         Events();
         Clocks(now);
+        Puts();
+        if (g_me > 0)
+            Audit();
+        if (NetTell() > 1)
+            Dump();
         Touches(world, now);
         for (i = began = 0; i < MAX_PLAYERS; i++)
             began |= i != g_me && NetHere(i);
@@ -1556,23 +1780,24 @@ void ThingsStep(DWORD now)
     }
 }
 
-void ThingsBegin(BYTE *image)
+/* 1 — the things and what the chests hold go round; else the log says why not, and there is no game together (0.9.79 and 0.9.80 played on without them) */
+int ThingsBegin(BYTE *image)
 {
     static void *const ours[] = {(void *)OnThing, (void *)OnDoor, (void *)OnLever, (void *)OnPlate};
     int i;
     if (!PlacesRight(image, Places, sizeof Places / sizeof Places[0], "things"))
-        return;
+        return 0;
     for (i = 0; i < (int)(sizeof Steps / sizeof Steps[0]); i++)
         if (PTRAT(GAME(Steps[i].at), 0) != GAME(Steps[i].was))
         {
             Log("things off pointer=%lX", Steps[i].at);
-            return;
+            return 0;
         }
     g_things = (Thing *)calloc(MOST_THINGS, sizeof *g_things);
     g_find = (unsigned short *)calloc(FIND, sizeof *g_find);
     g_found = (Found *)calloc(MOST_THINGS, sizeof *g_found);
     if (!g_things || !g_find || !g_found)
-        return;
+        return 0;
     InitializeCriticalSection(&g_event_lock);
     g_remove = (RemoveFn)Detour(0x5BED0, 7, (void *)OnRemove);
     g_add = (AddFn)Detour(0x5A420, 9, (void *)OnAdd);
@@ -1582,7 +1807,7 @@ void ThingsBegin(BYTE *image)
     if (!g_remove || !g_add || !g_let_go || !g_shield_off || !g_second_off)
     {
         Log("things off places");
-        return;
+        return 0;
     }
     for (i = 0; i < (int)(sizeof Steps / sizeof Steps[0]); i++)
     {
@@ -1591,7 +1816,7 @@ void ThingsBegin(BYTE *image)
         if (!VirtualProtect(at, 8, PAGE_READWRITE, &old))
         {
             Log("things off protect=%lX", Steps[i].at);
-            return;
+            return 0;
         }
         InterlockedExchangePointer((void *volatile *)at, ours[i]);
         VirtualProtect(at, 8, old, &old);
@@ -1599,5 +1824,5 @@ void ThingsBegin(BYTE *image)
     Clear();
     g_on = 1;
     Log("things on");
-    StoresBegin(image);
+    return StoresBegin(image);
 }

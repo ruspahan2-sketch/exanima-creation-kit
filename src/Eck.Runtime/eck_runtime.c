@@ -91,17 +91,51 @@ static int Hex(char c)
     return c >= '0' && c <= '9' ? c - '0' : c >= 'A' && c <= 'F' ? c - 'A' + 10 : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1;
 }
 
+/* The code of the game as it was when the module came, before anything of it was led away: whatever begins later (the network, out of the first menu) compares its places with this, and not with what
+   the module itself has made of them meanwhile. (0.9.79 and 0.9.80 compared with the live code: a mend had taken one place the things of a game together ask for, so they were off, and nobody was told) */
+static BYTE *g_code;
+static DWORD g_code_from, g_code_size;
+
+static void KeepCode(const BYTE *image)
+{
+    __try
+    {
+        const IMAGE_NT_HEADERS *nt = (const IMAGE_NT_HEADERS *)(image + ((const IMAGE_DOS_HEADER *)image)->e_lfanew);
+        const IMAGE_SECTION_HEADER *s = IMAGE_FIRST_SECTION(nt);
+        int i;
+        for (i = 0; i < nt->FileHeader.NumberOfSections && !(s[i].Characteristics & IMAGE_SCN_MEM_EXECUTE); i++)
+            ;
+        if (i == nt->FileHeader.NumberOfSections)
+            return;
+        g_code_from = s[i].VirtualAddress;
+        g_code_size = s[i].Misc.VirtualSize;
+        g_code = (BYTE *)VirtualAlloc(NULL, g_code_size, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+        if (g_code)
+            memcpy(g_code, image + g_code_from, g_code_size);
+    }
+    __except (EXCEPTION_EXECUTE_HANDLER)
+    {
+        g_code = NULL;
+    }
+}
+
+static const BYTE *CodeWas(const BYTE *image, DWORD rva, int length)
+{
+    return g_code && rva >= g_code_from && rva + length <= g_code_from + g_code_size ? g_code + (rva - g_code_from) : image + rva;
+}
+
 int SiteMatches(const BYTE *image, const Site *s)
 {
     const char *p = s->bytes;
     int i;
     __try
     {
+        const BYTE *was = CodeWas(image, s->rva, s->length);
         for (i = 0; i < s->length; i++, p += 3)
         {
             if (p[0] == '?')
                 continue;
-            if (image[s->rva + i] != (BYTE)(Hex(p[0]) * 16 + Hex(p[1])))
+            if (was[i] != (BYTE)(Hex(p[0]) * 16 + Hex(p[1])))
                 return 0;
         }
         return 1;
@@ -190,15 +224,32 @@ DWORD LevelNow(BYTE *scene)
 
 BYTE *NearPage(void) { return NearBlock(0x1000); }
 
+/* the functions that are led away already: whoever comes second stands before the first, whose way in is the game's own for him */
+static struct { DWORD rva; BYTE *page; } g_detours[256];
+static int g_detour_count;
+static SRWLOCK g_detour_lock = SRWLOCK_INIT;
+
 /* the first bytes of a function of the game (whole instructions, five or more, none of which speaks of its own place) go to a page near by and on from there into the rest of it; in their
    place stands a jump to ours. What it gives is what ours calls for the game's own; NULL — nothing is changed */
 void *Detour(DWORD rva, int bytes, void *ours)
 {
-    BYTE *at = GAME(rva), *page = NearPage(), whole[8];
+    BYTE *at = GAME(rva), *page, *before = NULL, whole[8];
     DWORD old;
-    int way;
-    if (!page || bytes < 5 || bytes > 32 || (rva & 7))
+    int way, i;
+    if (bytes < 5 || bytes > 32 || (rva & 7))
         return NULL;
+    AcquireSRWLockExclusive(&g_detour_lock);
+    for (i = 0; i < g_detour_count; i++)
+        if (g_detours[i].rva == rva)
+            before = g_detours[i].page;
+    page = NearPage();
+    if (!page || g_detour_count == 256 || (!before && memcmp(at, CodeWas(g_image, rva, bytes), bytes)))
+    {
+        /* (somebody else has changed it: what stands there now cannot be carried to another place) */
+        ReleaseSRWLockExclusive(&g_detour_lock);
+        Log("detour off at=%lX page=%d", rva, page != NULL);
+        return NULL;
+    }
     /* mov rax, ours; jmp rax */
     page[0] = 0x48;
     page[1] = 0xB8;
@@ -214,7 +265,10 @@ void *Detour(DWORD rva, int bytes, void *ours)
     memcpy(page + 22 + bytes, &at, 8);
     at -= bytes;
     if (!VirtualProtect(page, 0x1000, PAGE_EXECUTE_READ, &old) || !VirtualProtect(at, 8, PAGE_EXECUTE_READWRITE, &old))
+    {
+        ReleaseSRWLockExclusive(&g_detour_lock);
         return NULL;
+    }
     way = (int)(page - (at + 5));
     memcpy(whole, at, 8);
     whole[0] = 0xE9;
@@ -223,7 +277,10 @@ void *Detour(DWORD rva, int bytes, void *ours)
     InterlockedExchange64((volatile LONG64 *)at, *(LONG64 *)whole);
     VirtualProtect(at, 8, old, &old);
     FlushInstructionCache(GetCurrentProcess(), at, 8);
-    return page + 16;
+    g_detours[g_detour_count].rva = rva;
+    g_detours[g_detour_count++].page = page;
+    ReleaseSRWLockExclusive(&g_detour_lock);
+    return before ? before : page + 16;
 }
 
 static BYTE *Beside(SIZE_T size)
@@ -334,6 +391,7 @@ static DWORD WINAPI Worker(LPVOID param)
     if (g_log == INVALID_HANDLE_VALUE)
         return 0;
     Log("eck-runtime %d", ECK_RUNTIME_VERSION);
+    KeepCode(image);
 
     for (i = 0; i < (int)(sizeof Sites / sizeof Sites[0]); i++)
     {

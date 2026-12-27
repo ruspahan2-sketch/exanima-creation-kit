@@ -66,9 +66,21 @@
  * back only if the block holds something at +0x1FAC0 as well - and nothing in the game ever puts anything there. SEEN on the island: 51 buffers, 654 MB on the card, and as much again of the computer's memory,
  * stayed behind with every load of a save: 26 GB after fourteen of them. Now they are given back first.
  *
+ * The light and who leaves (0.9.81). The thread that finds how the light falls gets a row of the parts of all that stands in its piece of the level (FUN_1001f45b0) and goes through it for some hundredths of a second
+ * (FUN_1001f2010). What is taken out of the scene meanwhile - a coat that is taken off, a body, a thing - is destroyed at the end of the next picture (FUN_10005b170), and nobody asks that thread. SEEN: a guest
+ * came to a host and twenty people were given other clothes while the light of the level was still being found: the end of the game at 0x1F4F76. Now a part of what leaves is destroyed only when the thread has
+ * come to the end of its row; mostly it has nothing of the kind there and nobody waits.
+ *
+ * Who comes to a level senseless (0.9.81). What one who faints held falls out of his hands and stays behind, so the next level gives it to him again and counts it to what he has in them (FUN_100120420). But bare hands
+ * do not fall: they are still there and are given to him once more. Four of them are counted then where there are places for two, and the third place holds a number and no address: his every step ended in an
+ * exception from there on (0x16B6ED), and he lay there for ever. SEEN with a hero who fell in one level and was taken to the next one. Now who has something in his hands already is given nothing. And whoever loses
+ * his senses gives his sounds back, those of his feet and hands, and gets them again when he comes to himself (FUN_10014f070): here he is on his feet at once and has none, and every step he took on them ended in an
+ * exception too (0xCD05D). Now he gets them here.
+ *
  * What the game catches. An exception in its own code the game mostly catches and goes on, with a line that does not say where it was: the module's log has the place now, the first twelve of a run.
  */
 #define WIN32_LEAN_AND_MEAN
+#include <stdio.h>
 #include <windows.h>
 #include <intrin.h>
 #include <string.h>
@@ -276,6 +288,74 @@ static void LetPictureGo(BYTE **whose)
     *whose = NULL;
 }
 
+/* who leaves the scene waits in a ring of 256 (whom, whose he was, how), then in a list of the main thread; a part of an object knows whose it is */
+#define LEAVE_FROM 0x3D0
+#define LEAVE_TO 0x3D4
+#define LEAVE_RING 0x3D8
+#define LEAVE_COUNT 0x1BE4
+#define LEAVE_LIST 0x1BF0
+#define PART_OF 0x128
+static const Site Leaves[] = {
+    {"SceneStep", 0x5B170, 24, "55 48 89 E5 48 8D A4 24 70 FF FF FF 48 89 5D A0 48 89 7D A8 48 89 75 B0"},
+    {"LightRow", 0x1F45B0, 24, "53 57 56 41 54 41 55 41 56 41 57 48 8D 64 24 B0 66 0F 7F 74 24 40 48 89"},
+    {"LightGoes", 0x1F4F6B, 24, "48 8B 45 F8 48 8B 80 D0 01 00 00 48 8B 00 80 B8 0A 01 00 00 00 74 12 F3"},
+};
+typedef void (*SceneFn)(BYTE *scene, BYTE *all);
+static SceneFn g_scene_step;
+
+/* 1 — the thread of the light still has this one, or a part of him, before it */
+static int InLight(const BYTE *whom, BYTE *const *row, int count)
+{
+    int i, up;
+    for (i = 0; i < count; i++)
+    {
+        const BYTE *part = row[i];
+        for (up = 0; part && up < 12; up++, part = PTRAT(part, PART_OF))
+            if (part == whom)
+                return 1;
+    }
+    return 0;
+}
+
+static int LightHas(const BYTE *scene, const BYTE *light)
+{
+    BYTE *const *row = (BYTE *const *)PTRAT(light, 0x50);
+    const BYTE *list = PTRAT(scene, LEAVE_LIST);
+    int count = *(volatile int *)(light + 0x48), i;
+    if (count <= 0 || !row)
+        return 0;
+    for (i = (int)U32AT(scene, LEAVE_FROM) & 255; i != ((int)U32AT(scene, LEAVE_TO) & 255); i = (i + 1) & 255)
+        if (InLight(PTRAT(scene, LEAVE_RING + i * 0x18), row, count))
+            return 1;
+    for (i = 0; list && i < (int)U32AT(scene, LEAVE_COUNT); i++)
+        if (InLight(PTRAT(list, i * 0x18), row, count))
+            return 1;
+    return 0;
+}
+
+/* the main thread, once a picture: the scene goes on, and who has left it is destroyed at the end */
+static void SceneStep(BYTE *scene, BYTE *all)
+{
+    static int told;
+    BYTE *light = PTRAT(GAME(LIGHT), 0);
+    __try
+    {
+        if (light && *(volatile int *)(light + 0x48) > 0 && LightHas(scene, light))
+        {
+            DWORD began = GetTickCount();
+            while (*(volatile int *)(light + 0x48) > 0 && GetTickCount() - began < 3000)
+                Sleep(1);
+            if (told++ < 12)
+                Log("mend who leaves waited for the light ms=%lu%s", GetTickCount() - began, *(volatile int *)(light + 0x48) > 0 ? " in vain" : "");
+        }
+    }
+    __except (EXCEPTION_EXECUTE_HANDLER)
+    {
+        Log("mend fault leaves");
+    }
+    g_scene_step(scene, all);
+}
+
 typedef void (*AnotherFn)(void *name, __int64 b, __int64 c);
 typedef void (*EndsFn)(void);
 static volatile AnotherFn g_another;
@@ -418,11 +498,33 @@ static void Off(Row *row, DWORD at)
     Locked(row, 0);
 }
 
+/* The jobs of the thread of the worlds are done before a step, and what they ask of the world goes to the one stepped last (0x49B940: only FUN_10008bce0 sets it, right before a step). In a level that has not made a
+   step yet that is the world of the level before, and it is gone (SEEN: whoever was put onto his floor there met a fault at 0x150903). So one of those there are is set, and what goes with it, as that thread does */
+#define STEPPED 0x49B940
+#define WORLDS 0x49C230         /* how many, +0x10 their list */
+static void WorldOfJobs(void)
+{
+    int n = (int)U32AT(GAME(WORLDS), 0), i;
+    BYTE **all = (BYTE **)PTRAT(GAME(WORLDS), 0x10), *now = PTRAT(GAME(STEPPED), 0), *to;
+    if (!now || n < 1 || n > 64 || !all)
+        return;
+    for (i = 0; i < n; i++)
+        if (all[i] == now)
+            return;
+    if ((to = all[0]) == NULL || !PTRAT(to, 0x48))
+        return;
+    PTRAT(GAME(0x49B950), 0) = PTRAT(to, 0x48);
+    PTRAT(GAME(0x4EEBD0), 0) = PTRAT(PTRAT(to, 0x48), 0x1DF0);
+    PTRAT(GAME(STEPPED), 0) = to;
+}
+
 /* in the place of FUN_10001ac10: those that are there now, each off the row when it is over (whoever has asked for it may be waiting for that) — or when it has ended in an exception */
 static void JobsDone(Row *row)
 {
     DWORD at = row->first;
     int left = (int)((row->end - at) & (JOBS - 1));
+    if (row == (Row *)GAME(SIM_QUEUE))
+        WorldOfJobs();
     for (; left > 0; left--, at = (at + 1) & (JOBS - 1))
     {
         JobFn fn;
@@ -553,6 +655,33 @@ static int SoundsStart(void)
     return g_sounds_go && g_sound_ends && g_level_silent && g_level_sounds;
 }
 
+static const Site Arrival[] = {
+    {"Arrives", 0x120420, 24, "53 56 48 8D 64 24 C8 48 89 CB C7 43 7C 00 00 00 00 48 83 3D 27 04 3D 00"},
+    {"HasSounds", 0x14F070, 24, "53 57 56 48 8D 64 24 E0 48 89 CB 8B 83 20 09 00 00 67 8D 70 FF 85 F6 7C"},
+};
+typedef char (*ArrivesFn)(BYTE *about);
+static volatile ArrivesFn g_arrives;
+
+static char Arrives(BYTE *about)
+{
+    BYTE *me = PTRAT(GAME(PLAYER), 0), *held[2] = {NULL, NULL};
+    int senseless = me && U32AT(me, 0xDF4) == 0xA00, whole = senseless && (int)U32AT(me, 0x920) > 0, i;
+    char done;
+    while (!g_arrives)
+        Sleep(0);
+    for (i = 0; whole && i < 2; i++)
+        held[i] = PTRAT(me, 0x938 + 8 * i), PTRAT(me, 0x938 + 8 * i) = NULL;
+    done = g_arrives(about);
+    for (i = 0; whole && i < 2; i++)
+        PTRAT(me, 0x938 + 8 * i) = held[i];
+    if (senseless)
+    {
+        ((void (*)(BYTE *))GAME(0x14F070))(me);
+        Log("mend came senseless, hands=%d whole=%d", (int)U32AT(me, 0x920), whole);
+    }
+    return done;
+}
+
 static const Site Clouds[] = {{"CloudPicture", 0xF5C20, 24, "53 56 48 8D A4 24 58 FF FF FF 66 0F 7F B4 24 90 00 00 00 48 89 4C 24 28"}};
 typedef void (*CloudFn)(BYTE *cloud, float since);
 static volatile CloudFn g_cloud;
@@ -596,13 +725,55 @@ static void GroundGoes(BYTE *ground)
     g_ground_goes(ground);
 }
 
+extern IMAGE_DOS_HEADER __ImageBase;
+#define GAME_CODE 0x2AA000
+__declspec(thread) int g_guess;
+
+/* 1 — this place in the code comes right after a call: a function called from there comes back to it */
+static int AfterCall(const BYTE *at)
+{
+    static const BYTE Lengths[] = {2, 3, 4, 6, 7};
+    int i;
+    if (at[-5] == 0xE8)
+        return 1;
+    for (i = 0; i < 5; i++)
+        if (at[-Lengths[i]] == 0xFF && (at[1 - Lengths[i]] & 0x38) == 0x10)
+            return 1;
+    return 0;
+}
+
+/* who called whom: the places the stack names, the nearest first, the module's own with an m before them */
+static void Callers(const CONTEXT *c, char *to, size_t size)
+{
+    const BYTE *const *at = (const BYTE *const *)(c->Rsp & ~(DWORD64)7), *const *end = (const BYTE *const *)((const NT_TIB *)NtCurrentTeb())->StackBase;
+    const BYTE *mine = (const BYTE *)&__ImageBase, *game = GAME(0);
+    DWORD all = ((const IMAGE_NT_HEADERS *)(mine + __ImageBase.e_lfanew))->OptionalHeader.SizeOfCode;
+    size_t used = 0;
+    int found = 0;
+    to[0] = 0;
+    for (end = min(end, at + 1500); at < end && found < 20 && used + 12 < size; at++)
+    {
+        int own = *at > mine + 0x1010 && *at < mine + 0x1000 + all;
+        if ((own || (*at > game + 0x1010 && *at < game + GAME_CODE)) && AfterCall(*at))
+        {
+            used += (size_t)_snprintf_s(to + used, size - used, _TRUNCATE, own ? " m%X" : " %X", (DWORD)(*at - (own ? mine : game)));
+            found++;
+        }
+    }
+}
+
 static LONG CALLBACK Caught(EXCEPTION_POINTERS *what)
 {
     static volatile LONG count;
     const EXCEPTION_RECORD *r = what->ExceptionRecord;
-    ULONG_PTR at = (ULONG_PTR)r->ExceptionAddress - (ULONG_PTR)GAME(0);
-    if (r->ExceptionCode == EXCEPTION_ACCESS_VIOLATION && at < 0x2AA000 && r->NumberParameters >= 2 && InterlockedIncrement(&count) <= 12)
-        Log("game fault at %X %s %llX", (DWORD)at, r->ExceptionInformation[0] ? "writing" : "reading", (unsigned long long)r->ExceptionInformation[1]);
+    ULONG_PTR at = (ULONG_PTR)r->ExceptionAddress - (ULONG_PTR)GAME(0), own = (ULONG_PTR)r->ExceptionAddress - (ULONG_PTR)&__ImageBase;
+    if (r->ExceptionCode == EXCEPTION_ACCESS_VIOLATION && (at < GAME_CODE || (own < 0x200000 && !g_guess)) && r->NumberParameters >= 2 && InterlockedIncrement(&count) <= 24)
+    {
+        char from[256];
+        Callers(what->ContextRecord, from, sizeof from);
+        Log("%s fault at %X %s %llX from%s", at < GAME_CODE ? "game" : "module", (DWORD)(at < GAME_CODE ? at : own), r->ExceptionInformation[0] ? "writing" : "reading",
+            (unsigned long long)r->ExceptionInformation[1], from);
+    }
     return EXCEPTION_CONTINUE_SEARCH;
 }
 
@@ -622,12 +793,16 @@ void MendStart(BYTE *image)
     AddVectoredExceptionHandler(1, Caught);
     if (PlacesRight(image, Lamps, 1, "mend"))
         g_lamps = (LampsFn)Detour(0x1F6160, 5, (void *)LampsOfCells);
+    if (PlacesRight(image, Arrival, sizeof Arrival / sizeof Arrival[0], "mend"))
+        g_arrives = (ArrivesFn)Detour(0x120420, 7, (void *)Arrives);
     if (PlacesRight(image, Clouds, 1, "mend"))
         g_cloud = (CloudFn)Detour(0xF5C20, 10, (void *)CloudPicture);
     if (PlacesRight(image, Grass, 1, "mend"))
         g_ground_goes = (GroundFn)Detour(0x1B78F0, 5, (void *)GroundGoes);
-    Log("mend on pictures=%d people=%d lamps=%d clouds=%d parts=%d reach=%d says=%d sounds=%d steps=%d locks=%d grass=%d", pictures, g_another != NULL && g_ends != NULL, g_lamps != NULL, g_cloud != NULL,
+    if (PlacesRight(image, Leaves, sizeof Leaves / sizeof Leaves[0], "mend"))
+        g_scene_step = (SceneFn)Detour(0x5B170, 12, (void *)SceneStep);
+    Log("mend on pictures=%d people=%d lamps=%d clouds=%d parts=%d reach=%d says=%d sounds=%d steps=%d locks=%d grass=%d leaves=%d", pictures, g_another != NULL && g_ends != NULL, g_lamps != NULL, g_cloud != NULL,
         PlacesRight(image, Parts, 1, "mend") && Detour(0x103A90, 5, (void *)PartOfRecord) != NULL,
         PlacesRight(image, Reach, sizeof Reach / sizeof Reach[0], "mend") && ReachStart(), PlacesRight(image, Reports, sizeof Reports / sizeof Reports[0], "mend") && WriterStart(),
-        PlacesRight(image, Sounds, sizeof Sounds / sizeof Sounds[0], "mend") && SoundsStart(), PlacesRight(image, Steps, sizeof Steps / sizeof Steps[0], "mend") && StepsStart(), locks, g_ground_goes != NULL);
+        PlacesRight(image, Sounds, sizeof Sounds / sizeof Sounds[0], "mend") && SoundsStart(), PlacesRight(image, Steps, sizeof Steps / sizeof Steps[0], "mend") && StepsStart(), locks, g_ground_goes != NULL, g_scene_step != NULL);
 }

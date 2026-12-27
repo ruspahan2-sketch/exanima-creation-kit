@@ -228,6 +228,57 @@ static float Rise(float x, float z)
     return a * (1 - fz) + b * fz;
 }
 
+/* Some rooms of a level under the ground lie under the open sky (eck_ceiling.c, Sky) and have no tops. From there one looks at the others over their walls, from outside, and the inner side of the far half of a vault
+ * would be seen. So these have a second side, black: the same turned over, and with it the game's own black as it is. That one begins at the edge of the cell, at the top of the wall; the vault is as high there as over
+ * the room where the way out is, and one would look in below it over every passage (counted with rays: camera_report.md) */
+static const BYTE *g_open;
+static BYTE *g_covered;                 /* of the cells: it has a top */
+static Point g_over[MOST_CORNERS];      /* the black of the cell that was asked for last */
+static int g_over_of, g_over_corners;
+
+void VaultSky(const BYTE *open)
+{
+    int i;
+    free(g_covered);
+    g_open = open, g_over_of = -1;
+    g_covered = (BYTE *)calloc((size_t)g_across * g_down, 1);
+    for (i = 0; g_covered && i < g_count; i++)
+        g_covered[g_cells[i].number] = !open[g_cells[i].room];
+}
+
+/* A place on the head of a pillar that stands beside such a room: it must not look out of the black, neither over the wall nor past the side of the cell (number - that of the pillar) */
+static void Within(int number, float at[3])
+{
+    int column = (int)floorf(at[0] / 600) + g_across / 2, row = (int)floorf(at[2] / 600) + g_down / 2, of = number, i, k;
+    float x, z, high = -1, most = -1;
+    if (column >= 0 && row >= 0 && column < g_across && row < g_down && g_covered[row * g_across + column])
+        of = row * g_across + column;
+    x = (of % g_across - g_across / 2 + 0.5f) * 600, z = (of / g_across - g_down / 2 + 0.5f) * 600;
+    at[0] = max(x - 298, min(x + 298, at[0])), at[2] = max(z - 298, min(z + 298, at[2]));
+    if (g_over_of != of)
+    {
+        for (i = 0; i < g_count && g_cells[i].number != of; i++)
+            ;
+        g_over_corners = i < g_count ? CornersOf(&g_cells[i], g_over, MOST_CORNERS) : 0, g_over_of = of;
+    }
+    x = at[0] - x, z = at[2] - z;
+    for (i = 0; i + 2 < g_over_corners; i += 3)
+    {
+        const float *a = g_over[i].p, *b = g_over[i + 1].p, *d = g_over[i + 2].p;
+        float area = (b[0] - a[0]) * (d[2] - a[2]) - (d[0] - a[0]) * (b[2] - a[2]), u, v;
+        for (k = 0; k < 3; k++)
+            most = max(most, g_over[i + k].p[1]);
+        if (fabsf(area) < 1)
+            continue;
+        u = ((x - a[0]) * (d[2] - a[2]) - (d[0] - a[0]) * (z - a[2])) / area, v = ((b[0] - a[0]) * (z - a[2]) - (x - a[0]) * (b[2] - a[2])) / area;
+        if (u >= -0.001f && v >= -0.001f && u + v <= 1.001f)
+            high = max(high, a[1] + (b[1] - a[1]) * u + (d[1] - a[1]) * v);
+    }
+    /* (where the black is as high as it goes the head reaches up to the vault as ever) */
+    if (high > 0 && high < most - 3)
+        at[1] = min(at[1], high);
+}
+
 /* What stands in a room and bears its top: a pillar or a column that ends lower gets a head of stone that widens up to it (as the set's own columns have). Where it stands, its two axes along the floor and
  * half its size along them, its top; round - it is a column */
 typedef struct { float at[3], axis[2][2], half[2], top; int round, cell; } Pillar;
@@ -260,6 +311,8 @@ static int Head(const Pillar *of, const Kind *kind, float flat, const float *pla
             point[k][0] = of->at[0] + of->axis[0][0] * a + of->axis[1][0] * b;
             point[k][1] = k & 2 ? flat + 1 : low;
             point[k][2] = of->at[2] + of->axis[0][1] * a + of->axis[1][1] * b;
+            if (g_open && g_covered && (k & 2))
+                Within(of->cell, point[k]);
         }
         length = sqrtf((point[1][0] - point[0][0]) * (point[1][0] - point[0][0]) + (point[1][2] - point[0][2]) * (point[1][2] - point[0][2]));
         for (c = 0; c < 6; c++, out++)
@@ -2104,10 +2157,29 @@ int VaultShape(const Cell *cell, int bands)
     return out;
 }
 
+int VaultOuter(const Cell *cell, int corners)
+{
+    int more = CornersOf(cell, g_from, MOST_CORNERS), i;
+    for (i = 0; i + 2 < more && corners + 3 <= VAULT_CORNERS; i += 3, corners += 3)
+    {
+        memcpy(&g_points[corners], &g_from[i], 3 * sizeof(Point));
+        memset(g_uv[corners], 0, 3 * sizeof g_uv[0]);
+        g_smooth[corners / 3] = 0;
+    }
+    for (i = 0; i + 2 < corners; i += 3)
+    {
+        Point second = g_points[i + 1];
+        g_points[i + 1] = g_points[i + 2], g_points[i + 2] = second;
+    }
+    return corners;
+}
+
 /* ------------------------------------------------------------------ a level */
 
 void VaultEnd(void)
 {
+    g_open = NULL;
+    free(g_covered), g_covered = NULL;
     free(g_rise), g_rise = NULL;
     free(g_hill), g_hill = NULL;
     free(g_pillars), g_pillars = NULL;

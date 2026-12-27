@@ -211,7 +211,7 @@ public class CeilingTests
     {
         var hide = Source("eck_hide.c");
         Assert.Matches("(?s)static char InView\\(void \\*volume, const float \\*ball\\)\\s*\\{\\s*if \\(CeilingOut\\(\\(const BYTE \\*\\)ball - MIDDLE_THERE, g_tops\\)\\)\\s*return 0;", hide);
-        Assert.Matches("(?s)int CeilingOut\\(const BYTE \\*thing, int tops\\)\\s*\\{[^}]*if \\(!tops\\)\\s*return CeilingIs\\(thing\\);", Source("eck_ceiling.c"));
+        Assert.Matches("(?s)int CeilingOut\\(const BYTE \\*thing, int tops\\)\\s*\\{[^}]*if \\(!tops\\)\\s*return CeilingIs\\(thing\\) \\|\\| CeilingOuter\\(thing\\);", Source("eck_ceiling.c"));
         Assert.Contains("g_tops = g_along && CeilingSeen(sector);", hide);
         Assert.Contains("void HideLooked(void) { g_along = g_tops = 0; }", hide);
         // they are only made when that part of the module is there to leave them out
