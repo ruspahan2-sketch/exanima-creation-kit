@@ -176,22 +176,53 @@ static char OnWork(void *work, void *done, void *data)
     return g_work((void *)Works, (void *)Worked, w);
 }
 
-int WorkerIdle(void)
+/* The worker itself (0x5B3B20) has two lists beside them: the objects of a level that is read (+0x9C of +0x88), and everybody of the level, who are dressed one after another, the nearest first, while the player walks
+   about already (+0x60 of +0x50; the finished wait in the queue 0x5B3AA0 till the main thread takes them over). Till 0.9.82 nobody asked for those. SEEN: a guest came to the host, ten of his own creatures were sent
+   away a second after his level had begun, and his game fell at an empty address in the middle of the dressing of another (FUN_100289550) */
+int WorkerDresses(void)
+{
+    const BYTE *worker = PTRAT(GAME(0x5B3B20), 0);
+    if (*(volatile int *)GAME(0x5B3AA0) != *(volatile int *)GAME(0x5B3AA4))
+        return 1;
+    return worker && (*(volatile int *)(worker + 0x60) < *(volatile int *)(worker + 0x50) || *(volatile int *)(worker + 0x9C) < *(volatile int *)(worker + 0x88));
+}
+
+static int Busy(void)
 {
     static const DWORD Queues[] = {0x5B3A60, 0x5B39C0, 0x5B3A00};
     int i;
-    for (i = 0; i < 3; i++)
+    for (i = 0; i < sizeof Queues / sizeof Queues[0]; i++)
         if (*(volatile int *)GAME(Queues[i]) != *(volatile int *)GAME(Queues[i] + 4))
-            return 0;
-    return !g_sewn;
+            return 1;
+    return g_sewn != 0 || WorkerDresses();
 }
+
+/* Objects have left the scene and are still to be deleted, with what they share with others of their kind: the game does that at the end of a frame (FUN_10005b170: the queue +0x3D0…+0x3D4, the list +0x1BE4). Till then
+   the worker is given nothing that is alike. (No longer than a moment: one that is still looked at stays in the list) */
+#define SCENE_NOW 0x4F0BD0
+static int Deleting(void)
+{
+    static volatile DWORD since;
+    const BYTE *scene = PTRAT(GAME(SCENE_NOW), 0);
+    DWORD now = GetTickCount() | 1;
+    if (!scene || (*(volatile DWORD *)(scene + 0x3D0) == *(volatile DWORD *)(scene + 0x3D4) && *(volatile int *)(scene + 0x1BE4) <= 0))
+    {
+        since = 0;
+        return 0;
+    }
+    if (!since)
+        since = now;
+    return Elapsed(now, since) < 300;
+}
+
+int WorkerIdle(void) { return !Busy() && !Deleting(); }
 
 /* 1 — an object may leave the scene: the worker has nothing to do, and the thread that finds how the light falls (0x56B2C0; +0x58: 2 — it waits; +0x48 — how many objects it goes through)
    does not go through them (SEEN: it read an object that was no more). For the main thread, which gives both their work */
 int LeavesNow(void)
 {
     BYTE *light = PTRAT(GAME(0x56B2C0), 0);
-    return WorkerIdle() && (!light || ((U32AT(light, 0x58) & 2) && !U32AT(light, 0x48)));
+    return !Busy() && (!light || ((U32AT(light, 0x58) & 2) && !U32AT(light, 0x48)));
 }
 
 /* (the game sets the place while it begins: this is called when there is a level) */
@@ -1397,7 +1428,7 @@ static char TellAll(void *data)
 void StoresTell(int to, BYTE *scene, DWORD one)
 {
     static BYTE *all[1000];
-    int n = !scene ? 1 : People(scene, all, 1000), i;
+    int n = !scene ? 1 : Everybody(scene, all, 1000), i;
     All *a = g_going ? (All *)malloc(sizeof *a + (size_t)n * 4) : NULL;
     if (!a)
         return;

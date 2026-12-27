@@ -31,6 +31,8 @@
 #define NO_TOUCH 0x900          /* +8 of a body: no other body (0x800), none of what is built (0x100) */
 #define FORGOTTEN 0x400         /* +8 of a body: its touches are to be forgotten (FUN_1000877e0) */
 #define HAND 0x4EFDD0           /* what the player's mouse holds: +8 — how, +0x10 — which object */
+#define THROWN_BY 0x4D8         /* of a body: who has thrown it, and up to when what it hits is his doing */
+#define THROWN_TILL 0x4E0
 
 enum { A_THING = 1, A_DOOR, A_LEVER, A_PLATE, A_PART };
 
@@ -76,7 +78,7 @@ typedef struct
     BYTE grip, marks;               /* how he holds it; the marks last told */
     BYTE mine, told, still, blend, lock, puts;      /* puts — how often it has been put in vain where another has it */
     short track;
-    DWORD touched, heard;           /* when it was last held here (and how: mine); when it was last told of */
+    DWORD touched, firm, heard;     /* when it was last held here, and when the way it is held now was (mine); when it was last told of */
     float place[3], turned[4];      /* the last word: where it is — told by this copy, or to it */
     float edge[3];                  /* one of its corners in that pose: a turn is seen by it */
     float from[3], from_turn[4];    /* where it was here when another began to lead it */
@@ -356,6 +358,16 @@ void ThingMoved(BYTE *body)
             memcpy(body + 0x120, points, 48);
             memcpy(body + 0x150, points, 48);
         }
+        /* whom it hits it hits from him: the game knows that for two seconds after it was in the hand (FUN_10011b400) */
+        if (t->grip == IN_HAND)
+        {
+            BYTE *who = NetBody(t->by, OF_PLAYER, t->by);
+            if (who)
+            {
+                PTRAT(body, THROWN_BY) = who;
+                U32AT(body, THROWN_TILL) = SIM_NOW() + 2000;
+            }
+        }
     }
     __except (EXCEPTION_EXECUTE_HANDLER)
     {
@@ -505,8 +517,12 @@ static void Touch(BYTE *body, int how, DWORD now, int depth)
     int n = (int)U32AT(body, 0x430), i;
     if (t)
     {
-        if (now - t->touched > HELD_ON || t->mine < how)
+        /* (every way of holding it lasts no longer than its own last touch: what has been thrown and rolls on among other things is not in the hand any more) */
+        if (how >= t->mine || now - t->firm > HELD_ON)
+        {
             t->mine = (BYTE)how;
+            t->firm = now;
+        }
         t->touched = now;
         if (t->by != g_me && how > (GetTickCount() - t->heard > 1500 ? LEFT : t->grip))
         {
@@ -549,10 +565,13 @@ static BYTE *InHand(void)
 /* the touches of the last step: a list of pairs of bodies, 0xD4 bytes each */
 static void Touches(BYTE *world, DWORD now)
 {
-    BYTE *solver = PTRAT(world, 0xE8), *list = PTRAT(solver, 0x1A0), *held = InHand();
+    BYTE *solver = PTRAT(world, 0xE8), *list = PTRAT(solver, 0x1A0), *held = InHand(), *forced = PowersHold(NULL, NULL, NULL);
     int n = (int)U32AT(solver, 0x194), i;
     if (held)
         Touched(held, IN_HAND, now);
+    /* (what floats by his Kinesis, or is thrown by force, is as good as in his hand) */
+    if (forced && KindOf(forced) && KindOf(forced) != A_PART)
+        Touched(forced, IN_HAND, now);
     for (i = 0; i < n && i < 8192; i++)
     {
         BYTE *a = PTRAT(list, (size_t)i * 0xD4), *b = PTRAT(list, (size_t)i * 0xD4 + 8);
@@ -1664,6 +1683,35 @@ void ThingsGone(int place)
             if (t->body && g_me == 0)
                 Here(t);
         }
+}
+
+int ThingsNumber(const BYTE *body, DWORD *id)
+{
+    Thing *t = g_ready ? ThingOf(body) : NULL;
+    if (!t)
+        return 0;
+    *id = t->id;
+    return 1;
+}
+
+BYTE *ThingsBody(DWORD id)
+{
+    Thing *t = g_ready && id < 0x10000 ? Numbered((WORD)id) : NULL;
+    return t ? t->body : NULL;
+}
+
+void ThingsForget(const BYTE *who)
+{
+    int i;
+    for (i = 0; g_things && i < g_count; i++)
+    {
+        BYTE *body = g_things[i].body;
+        if (body && PTRAT(body, THROWN_BY) == who)
+        {
+            U32AT(body, THROWN_TILL) = 0;
+            PTRAT(body, THROWN_BY) = NULL;
+        }
+    }
 }
 
 void ThingsLevel(BYTE *scene)

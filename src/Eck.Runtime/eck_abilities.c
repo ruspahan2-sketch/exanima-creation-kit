@@ -903,6 +903,20 @@ int People(BYTE *scene, BYTE **out, int most)
     return n;
 }
 
+/* The same, and whoever stands in no zone: the dead a save has brought, for a zone is asked for only by one who is up (SEEN: 13 of the 14 dead of a level were nobody to the other games). They are among those the
+   world steps all the same: *(player + 0x10E8), +0x10C how many, +0x110 the list */
+int Everybody(BYTE *scene, BYTE **out, int most)
+{
+    BYTE *player = PTRAT(GAME(PLAYER), 0), *level = player ? PTRAT(player, 0x10E8) : NULL, **all = level ? (BYTE **)PTRAT(level, 0x110) : NULL;
+    int count = all ? (int)U32AT(level, 0x10C) : 0, i, n = 0;
+    if (!scene || count <= 0 || count > 4096 || SceneOf(player) != scene)
+        return People(scene, out, most);
+    for (i = 0; i < count && n < most; i++)
+        if (all[i] && PTRAT(all[i], 0) == GAME(0x31B4C8) && !(U32AT(all[i], 8) & 0x80000) && PTRAT(all[i], 0x10A0))
+            out[n++] = all[i];
+    return n;
+}
+
 /* Whoever stands in the list of a zone and is not among those the world steps has been taken out of the level, and his memory goes to somebody else: from then on every walk over the lists — the
    game's minds look round by them — would read rubbish (SEEN in a game together, 0.9.67: from a minute on a fault at every look round, everybody led anew each second). It can come so: one who is
    being taken away is stepped once more, and his mind puts him into the list again. He is taken out of the list as soon as that is seen */
@@ -2933,8 +2947,8 @@ static void Creatures(BYTE *scene, BYTE *player, DWORD now)
    game's saves), or by the record itself */
 static BYTE *Person(BYTE *scene, DWORD id, BYTE *record)
 {
-    static BYTE *all[1000];
-    int n = People(scene, all, 1000), i;
+    BYTE *all[1000];
+    int n = Everybody(scene, all, 1000), i;
     for (i = 0; i < n; i++)
     {
         BYTE *mine = PTRAT(all[i], 0x10A0);

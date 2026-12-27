@@ -11,7 +11,7 @@ enum
 {
     SAY_LOOK = WIRE_OWN, SAY_WHERE, SAY_BLOW, SAY_STEP, SAY_WHO, SAY_BEING, SAY_TIME, SAY_SOUND,
     SAY_ASK, SAY_ALL, SAY_REST, SAY_NEW, SAY_GONE, SAY_LOCK, SAY_WANT, SAY_HOLDS, SAY_GO, SAY_SKY, SAY_PEOPLE, SAY_PRICE,
-    SAY_TIES, SAY_MEET, SAY_WORDS
+    SAY_TIES, SAY_MEET, SAY_WORDS, SAY_CAST, SAY_ENDS, SAY_RUNS, SAY_ALARM
 };
 
 /* eck_net.c */
@@ -35,6 +35,7 @@ int NetLag(int place);                                  /* what comes from that 
 int NetAwake(const BYTE *who, int near_);               /* eck_awake.c: 1 — he is to be in the world here, 0 — not; -1 — no other game counts him; -2 — he goes */
 void NetPlace(BYTE *who);                               /* where the host has him: he comes back into the world */
 int NetPlay(int place, double *play);                   /* 1 — the moment of that player's world that is shown now, by his body */
+int NetShown(const BYTE *who, double *play);            /* the same of any body that is led: 1 — it stands in the pose of that moment */
 BYTE *NetBody(int from, int of, DWORD id);              /* the body here of whom another game speaks of; NULL — there is none */
 int NetNumber(const BYTE *who, DWORD *id);              /* the other way, of one who is counted here: OF_PLAYER, OF_CREATURE */
 int NetAny(const BYTE *who, DWORD *id);                 /* of anybody */
@@ -52,6 +53,7 @@ void NetSay(const char *what, const char *name);        /* they are shown to the
 /* eck_fallen.c: whoever is struck down is raised, searched, dragged by his friends */
 int FallenBegin(BYTE *image);
 void FallenLevel(void);
+void FallenAlone(void);                                 /* the game together is over, the level goes on */
 void FallenStep(BYTE *me, BYTE *scene, DWORD now);      /* before each step of the world */
 int FallenShot(BYTE *out);                              /* goes with every snapshot of this player: the bytes it took */
 int FallenHeard(int from, DWORD id, const BYTE *p, int size);
@@ -70,6 +72,28 @@ void RolesStrange(BYTE *record);                        /* a record out of anoth
 void RolesUnseen(BYTE *who);                            /* main thread: he goes, no talk and no words are his any more */
 void RolesGone(BYTE *who);                              /* the same for the talks alone, in the world's thread */
 
+/* eck_powers.c: the game's own powers. What one uses is done in every game, by each to those it counts */
+int PowersBegin(BYTE *image);
+void PowersLevel(void);
+void PowersAlone(void);                                 /* the game together is over, the level goes on */
+void PowersStep(DWORD now);                             /* before each step of the world */
+void PowersAgain(void);                                 /* somebody has come who has not been told */
+void PowersHeard(int from, int type, const BYTE *data, int size);
+void PowersLed(BYTE *who);                              /* in the step of a body another game counts */
+void PowersGone(BYTE *who);                             /* the world's thread: nothing of his is held or lasts any longer */
+int PowersKeep(const BYTE *who);                        /* 1 — an effect that is still under way has his address: he is not to be freed */
+void PowersForget(const BYTE *who);                     /* he is freed */
+int PowersLeader(BYTE *who);                            /* the host: whose power of the mind this creature follows; -1 — nobody's of the others */
+void PowersLeft(int place);                             /* a player has gone, or is in another level */
+BYTE *PowersHold(float *to, float *hard, int *slowed);  /* the body this player holds or throws by force, where to and how hard it is pulled; NULL — none */
+
+/* eck_alarm.c: the golems that guard, their alarm, and whom they carry out */
+int AlarmBegin(BYTE *image);
+void AlarmHeard(int from, const BYTE *data, int size);
+int AlarmCarries(BYTE *me);                             /* this player lies there and would come to himself: 1 — the golems have carried him out */
+int AlarmSleeps(const BYTE *who);                       /* 1 — a golem that waits for an alarm */
+int AlarmShown(BYTE *who, int sleeps);                  /* in the step of a led creature: it is so here too; 1 — the weights of its parts have changed */
+
 /* eck_awake.c: the creatures of the host are awake round everybody who plays, not round him alone */
 int AwakeBegin(BYTE *image);
 void AwakeLevel(void);
@@ -83,6 +107,9 @@ void ThingsStep(DWORD now);                             /* before each step of t
 void ThingsHeard(int from, int type, const BYTE *data, int size);
 int ThingsShot(int from, DWORD time, const BYTE *data, int size);   /* the bytes it took; 0 — it is not whole */
 void ThingsGone(int place);                             /* a player has gone, or is in another level */
+int ThingsNumber(const BYTE *body, DWORD *id);          /* 1 — it is a thing that goes round: its number in every game */
+BYTE *ThingsBody(DWORD id);
+void ThingsForget(const BYTE *who);                     /* he is freed: nothing is his throw any more */
 
 /* eck_stores.c: what chests and people hold */
 int StoresBegin(BYTE *image);
@@ -99,5 +126,6 @@ int StoresSearches(void);                               /* the place of the play
 void LaterBegin(void);
 void LaterWatch(void);
 void Later(JobFn fn, void *data);                       /* a job for the main thread */
+int WorkerDresses(void);                                 /* 1 — the level's own people are still being made, one after another */
 int WorkerIdle(void);                                    /* main thread: 1 — the records of things may be written, things and characters made */
 int LeavesNow(void);                                     /* 1 — an object may leave the scene */

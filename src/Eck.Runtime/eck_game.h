@@ -48,7 +48,8 @@ int AsideThere(BYTE *scene, const float there[3], float x, float z, float far_, 
 void StandThere(BYTE *who, const float at[3]);          /* he stands there at once, with what he holds */
 int Alive(BYTE *who);
 float Health(BYTE *who);
-int People(BYTE *scene, BYTE **out, int most);
+int People(BYTE *scene, BYTE **out, int most);         /* those who stand in the zones of the level */
+int Everybody(BYTE *scene, BYTE **out, int most);      /* and the dead who have lain there since a save was loaded */
 void ZonesMend(BYTE *scene);        /* before the steps of the world: nobody who is gone is among them */
 BYTE *FoeBefore(BYTE *who, float far_, float turn);
 BYTE *FriendBefore(BYTE *who, float far_, float turn);      /* another player: a blow of the leg may be meant for him too */
@@ -166,6 +167,8 @@ void WordsText(char **to, const char *s, int n);    /* a string the game owns; n
 BYTE *NearPage(void);
 BYTE *NearBlock(SIZE_T size);
 void *Detour(DWORD rva, int bytes, void *ours);     /* ours in the place of a function; what it gives calls the game's own */
+#define MOST_DETOURS 256
+int Detours(void);                                       /* so many of them there are */
 int QueuesReady(void);
 /* 1 — every place is as it should be; else the log says which is not, and what is off */
 int PlacesRight(const BYTE *image, const Site *places, int count, const char *what);

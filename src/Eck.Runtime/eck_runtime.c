@@ -225,7 +225,7 @@ DWORD LevelNow(BYTE *scene)
 BYTE *NearPage(void) { return NearBlock(0x1000); }
 
 /* the functions that are led away already: whoever comes second stands before the first, whose way in is the game's own for him */
-static struct { DWORD rva; BYTE *page; } g_detours[256];
+static struct { DWORD rva; BYTE *page; } g_detours[MOST_DETOURS];
 static int g_detour_count;
 static SRWLOCK g_detour_lock = SRWLOCK_INIT;
 
@@ -243,7 +243,7 @@ void *Detour(DWORD rva, int bytes, void *ours)
         if (g_detours[i].rva == rva)
             before = g_detours[i].page;
     page = NearPage();
-    if (!page || g_detour_count == 256 || (!before && memcmp(at, CodeWas(g_image, rva, bytes), bytes)))
+    if (!page || g_detour_count == MOST_DETOURS || (!before && memcmp(at, CodeWas(g_image, rva, bytes), bytes)))
     {
         /* (somebody else has changed it: what stands there now cannot be carried to another place) */
         ReleaseSRWLockExclusive(&g_detour_lock);
@@ -282,6 +282,8 @@ void *Detour(DWORD rva, int bytes, void *ours)
     ReleaseSRWLockExclusive(&g_detour_lock);
     return before ? before : page + 16;
 }
+
+int Detours(void) { return g_detour_count; }
 
 static BYTE *Beside(SIZE_T size)
 {

@@ -27,7 +27,7 @@
 enum
 {
     W_NET, W_MODS, W_NET_TITLE, W_MODS_TITLE, W_BACK, W_CANCEL, W_NAME, W_OPEN_HEAD, W_OPEN_TEXT, W_PORT, W_OPEN, W_JOIN_HEAD, W_ADDRESS, W_JOIN, W_NEAR, W_NEAR_NONE, W_RECENT, W_SAME, W_OTHER, W_OF,
-    W_HOSTED, W_FAR, W_GOING, W_TRY, W_JOINED, W_PLAYERS, W_THE_HOST, W_YOU, W_HOST_NEXT, W_GUEST_NEXT, W_NEW, W_ON_WITH, W_STOP, W_LEAVE, W_LOST, W_NO_PLAYER,
+    W_HOSTED, W_FAR, W_GOING, W_TRY, W_JOINED, W_PLAYERS, W_THE_HOST, W_YOU, W_TRIP, W_HOST_NEXT, W_GUEST_NEXT, W_NEW, W_ON_WITH, W_STOP, W_LEAVE, W_LOST, W_NO_PLAYER,
     W_TAKEN, W_SILENT, W_FULL, W_VERSION, W_BAD_ADDRESS, W_BAD_PORT, W_GONE, W_NOT_IN, W_NO_NET,
     W_NO_MODS, W_CLICK, W_ANEW, W_SECONDS, W_APPLY, W_FOLDER, W_IS_ON, W_IS_OFF, W_WILL_ON, W_WILL_OFF, W_OWN, W_BY, W_READING, W_CHECKING, W_NO_HELPER, W_NOT_WRITTEN, W_BEFORE, W_NEXT, W_GO_ON, W_OPEN_MODS, W_YES, W_NO, W_OK, W_TRIAL, W_PLAYING,
     WORDS
@@ -62,6 +62,7 @@ static const struct { const char *russian, *english; } Words[WORDS] = {
     {"Игроки: %d из %d", "Players: %d of %d"},
     {"хозяин", "the host"},
     {"вы", "you"},
+    {"пинг %d мс", "ping %d ms"},
     {"Начинайте, когда хотите: друзья придут на ваш уровень сами, и те, кто войдёт позже.", "Begin when you like: your friends will appear in your level by themselves, even if they join later."},
     {"Выберите героя. Через несколько секунд после начала вы окажетесь рядом с хозяином. Ваша прежняя история сохранится.",
      "Choose your hero. A few seconds after the game begins you will be next to the host. Your own story stays saved."},
@@ -493,6 +494,13 @@ static void PaintGather(const Pen *p)
                 strcat_s(text, sizeof text, ", ");
             if (i == WireMe())
                 strcat_s(text, sizeof text, W(W_YOU));
+            /* (a guest is tied to the host alone: the way to the other guests goes through him) */
+            if (i != WireMe() && (host || !i) && WireTrip(i) > 0)
+            {
+                if (text[0])
+                    strcat_s(text, sizeof text, ", ");
+                _snprintf_s(text + strlen(text), sizeof text - strlen(text), _TRUNCATE, W(W_TRIP), WireTrip(i));
+            }
             Put(p, LEFT + 330, y + 32 + (float)n * 20, 200, p->soft, "%s", text);
             n++;
         }
@@ -1073,7 +1081,7 @@ static void Gathers(void)
     g_win.was_in |= state == WIRE_IN;
     for (i = h = 0; i < MAX_PLAYERS; i++)
         if (WireHere(i))
-            h = (int)Hash((DWORD)h + i + 1, WireName(i), strlen(WireName(i)));
+            h = (int)Hash((DWORD)h + i + 1 + (i != WireMe() ? WireTrip(i) / 3 * 64 : 0), WireName(i), strlen(WireName(i)));
     h = (int)Hash((DWORD)h, &state, sizeof state) + tries;
     if (h != g_win.seen)
     {

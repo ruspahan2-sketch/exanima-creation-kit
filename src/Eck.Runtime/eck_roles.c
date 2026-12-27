@@ -13,6 +13,7 @@
  * - A companion goes after the player whose he is, not after the host.
  * - What a creature does as it meets somebody - it begins to talk, it goes on with what he has heard from others - is done in the game of the one it meets.
  * - The words over heads are told, in the language of the game that shows them.
+ * - A golem that lies cold gets up when somebody puts the stone of its kind into it, and is his from then on: a guest's stone wakes the host's golem.
  *
  * The engine: research/evidence/talk_report.md (roles, relations, talks), ai_report.md (minds, companions).
  */
@@ -66,6 +67,10 @@ static const Site Places[] = {
     {"SetLength", 0x8F40, 24, "53 57 56 41 54 48 8D 64 24 D8 48 89 CE 48 89 D7 66 44 89 C3 48 85 FF 0F"},
     {"Unique", 0x90F0, 24, "53 48 8D 64 24 E0 48 8B 19 48 83 39 00 74 15 90 48 8B 01 48 83 78 F0 01"},
     {"Played", 0x17CF80, 24, "8B 0D 4A C8 31 00 8B 05 04 3D 37 00 48 29 C1 48 B8 CF F7 53 E3 A5 9B C4"},
+    {"PutIn", 0x138760, 24, "53 57 56 48 8D 64 24 E0 48 89 CB 48 8B 72 20 8B 4E 10 E8 39 CF FC FF 89"},
+    {"KindOfThing", 0x1056B0, 24, "83 F9 01 73 03 31 C0 C3 48 8B 15 81 A4 3E 00 4C 8B 42 10 21 C9 48 6B D1"},
+    {"ListAdds", 0x116480, 24, "53 57 56 48 8D 64 24 D0 48 89 CB 89 D6 44 89 C7 48 63 83 84 00 00 00 48"},
+    {"Happens", 0x1C2B80, 24, "53 57 56 41 54 41 55 48 8D 64 24 80 48 89 CB 49 89 D4 4D 89 C5 48 8D 4C"},
 };
 
 typedef void (*MeetsFn)(BYTE *who, BYTE *whom);
@@ -76,6 +81,7 @@ typedef void (*CutsFn)(BYTE *who, __int64 nobody, BYTE noted);
 typedef void (*MindFn)(BYTE *mind);
 typedef char (*FightsFn)(BYTE *mind);
 typedef __int64 (*GuardsFn)(BYTE *mind, BYTE *other, BYTE *row, __int64 rest);
+typedef void (*PutInFn)(BYTE *window, BYTE *what);
 static MeetsFn g_meets;
 static BeginsFn g_begins;
 static GoesOnFn g_goes_on;
@@ -84,6 +90,7 @@ static CutsFn g_cuts;
 static MindFn g_thinks, g_follows;
 static FightsFn g_fights;
 static GuardsFn g_guards;
+static PutInFn g_put_in;
 
 static int g_on;
 
@@ -642,6 +649,10 @@ static void Look(BYTE *who, DWORD now)
                     leader = (signed char)i;
             if (p->caller == 1 && Is(TieTo(record, PlayerNumber(0)), LEADER))
                 leader = -1;
+            /* (whom a power of the mind holds goes after whoever holds him) */
+            i = PowersLeader(who);
+            if (i > 0 && NetHere(i))
+                leader = (signed char)i;
             if (leader != p->leader && (leader >= 0 || p->leader >= 0))
                 Log("net %X goes after %d", id, leader < 0 ? 0 : leader);
             p->leader = leader;
@@ -1030,7 +1041,7 @@ static void OnThinks(BYTE *mind)
 
 /* ------------------------------------------------------------------ meetings */
 
-enum { MEET_SEES, MEET_BEGINS, MEET_GOES_ON, MEET_CUT, MEETS };
+enum { MEET_SEES, MEET_BEGINS, MEET_GOES_ON, MEET_CUT, MEETS, MEET_WAKES = MEETS };     /* the last one — from a guest to the host */
 typedef struct { DWORD id; BYTE what, rest[3]; float calm, near_; BYTE row[0x68]; } Meet;
 
 /* the place of another player when this is his body, else -1 */
@@ -1131,15 +1142,78 @@ static void OnCuts(BYTE *who, __int64 nobody, BYTE noted)
     g_cuts(who, nobody, noted);
 }
 
+/* the stone in the window of a golem that lies cold (+0x12A4: 0x100; FUN_100138760): the golem gets up, and what is written for that moment of its life happens, with him who has put it in */
+#define COLD 0x100
+#define COLD_AT 0x12A4
+#define STONE 500
+
+static void OnPutIn(BYTE *window, BYTE *what)
+{
+    BYTE *who = PTRAT(window, 0x160), *thing = PTRAT(what, 0x20);
+    DWORD id;
+    if (NetOn() && WireMe() > 0 && who && thing && (U32AT(who, COLD_AT) & COLD) && NetLed(who) && NetAny(who, &id) == OF_CREATURE && ((int (*)(DWORD))GAME(0x1056B0))(U32AT(thing, 0x10)) == STONE)
+    {
+        Meet m;
+        memset(&m, 0, sizeof m);
+        m.id = id;
+        m.what = MEET_WAKES;
+        U32AT(who, COLD_AT) &= ~COLD;
+        ((void (*)(BYTE *, int, DWORD))GAME(0x116480))(PTRAT(window, 0x158), STONE, U32AT(thing, 0x14));
+        WireSay(0, SAY_MEET, &m, sizeof m);
+        Log("roles the stone is in %X, the host is told", id);
+        return;
+    }
+    g_put_in(window, what);
+}
+
+typedef struct { int from; DWORD id; } Waking;
+
+/* the host, in the main thread, as the game does it: the same with the guest's body */
+static char Wakes(void *data)
+{
+    Waking *w = (Waking *)data;
+    __try
+    {
+        BYTE *who = NetCounts(w->id), *by = NetBody(w->from, OF_PLAYER, (DWORD)w->from), *mind = who ? PTRAT(who, 0xD40) : NULL;
+        if (mind && by && (U32AT(who, COLD_AT) & COLD))
+        {
+            U32AT(who, COLD_AT) &= ~COLD;
+            U32AT(who, 0x1044) = 0;
+            ((void (*)(BYTE *, BYTE *, const char *))GAME(0x1C2B80))(who, by, GameString("Activate", 8));
+            mind[0x5A] = 1;
+            Log("roles %X wakes by the stone of %d", w->id, w->from);
+        }
+    }
+    __except (EXCEPTION_EXECUTE_HANDLER)
+    {
+        Log("roles fault stone");
+    }
+    free(w);
+    return 0;
+}
+
 /* The game of the one who is met: what the creature would have done there it does here, with this player. Its mind stands still here, so what it thinks of him comes along */
 static void Met(int from, const BYTE *data, int size)
 {
     Meet m;
     BYTE *who, *mind, *me = NetMine(), *mine, *row;
     const Person *p;
-    if (size != (int)sizeof m || from != 0 || WireMe() < 1)
+    if (size != (int)sizeof m)
         return;
     memcpy(&m, data, sizeof m);
+    if (WireMe() == 0 && from > 0 && m.what == MEET_WAKES)
+    {
+        Waking *w = (Waking *)malloc(sizeof *w);
+        if (w)
+        {
+            w->from = from;
+            w->id = m.id;
+            Later(Wakes, w);
+        }
+        return;
+    }
+    if (from != 0 || WireMe() < 1)
+        return;
     who = NetBody(0, OF_CREATURE, m.id);
     mind = who ? PTRAT(who, 0xD40) : NULL;
     mine = me ? PTRAT(me, 0xD40) : NULL;
@@ -1383,7 +1457,8 @@ int RolesBegin(BYTE *image)
     g_follows = (MindFn)Detour(0xB5A10, 7, (void *)OnFollows);
     g_fights = (FightsFn)Detour(0xB5750, 8, (void *)OnFights);
     g_guards = (GuardsFn)Detour(0xB26B0, 19, (void *)OnGuards);
-    if (!g_meets || !g_begins || !g_goes_on || !g_says || !g_cuts || !g_thinks || !g_follows || !g_fights || !g_guards || !TakesFrom(0xB5A38, 3, &g_lead[0]) || !TakesFrom(0xB5A41, 3, &g_lead[0]) ||
+    g_put_in = (PutInFn)Detour(0x138760, 8, (void *)OnPutIn);
+    if (!g_put_in || !g_meets || !g_begins || !g_goes_on || !g_says || !g_cuts || !g_thinks || !g_follows || !g_fights || !g_guards || !TakesFrom(0xB5A38, 3, &g_lead[0]) || !TakesFrom(0xB5A41, 3, &g_lead[0]) ||
         !TakesFrom(0xB576E, 3, &g_lead[0]) || !TakesFrom(0xB5777, 3, &g_lead[0]) || !TakesFrom(0xB2B4B, 3, &g_lead[1]) || !TakesFrom(0xB2F35, 3, &g_lead[1]))
     {
         Log("net roles off");

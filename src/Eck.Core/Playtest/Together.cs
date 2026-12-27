@@ -113,6 +113,8 @@ public static class TogetherFile
             .Append("en say alone You are out cold. You will come round soon\nen say down % is out cold. Stand next to them to raise them\nen say helps % is helping you up\n")
             .Append("en say lies out cold: stand next to them\nen say rises up in % s\nen say chasm You fell into the depths. The host gave some health to bring you back\n")
             .Append("en say price % fell into the depths: it costs you some health\n")
+            .Append("say nobody В игре по сети в чужое тело не вселиться: его ведёт хозяин\nen say nobody In a game together you cannot take over a body: the host leads it\n")
+            .Append("say carried Големы вынесли вас за границу запретной части\nen say carried The golems have carried you out of the forbidden part\n")
             .Append("say given % кладёт вещь вам в сумку\nsay taken % берёт у вас вещь\nen say given % puts something into your bag\nen say taken % takes something from you\n")
             .Append("en say came % has joined you\nen say gone % has left the game\nen say lost The host is gone: you play on alone\nen say content The host has a different level or mod\n")
             .Append("en say version The host has a different version of the kit\nen say fell You are out cold. A friend can raise you by standing next to you for a moment\nen say away % is going to another level, and so are you\n");

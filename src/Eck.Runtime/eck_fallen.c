@@ -18,6 +18,7 @@
  */
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <intrin.h>
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -25,6 +26,7 @@
 
 #define LIES 10000              /* so long he lies when nobody is there who could raise him */
 #define WAITS 40000             /* and when somebody is */
+#define OUTSIDE 1500            /* and so much longer when golems have carried him out: he is to see where he is */
 #define HELPS 4000              /* so long a friend stands beside him */
 #define BESIDE 250.0f
 #define BOTTOM 0.05f            /* of his health */
@@ -45,6 +47,9 @@
 #define TIE 0x68
 #define HARD 0.5f
 
+#define MODE 0x4EFF70           /* what the game is at: */
+#define IN_LEVEL_MODE 3
+
 #define DEEP 900.0f             /* so far under the place he stood at he has fallen down a chasm; if he lies there already, half of it is enough */
 #define FALLS 0x11A4            /* how far the game is with one who falls (FUN_100168bc0): 1 - more than five centimetres a step, 2 - there is no floor under him at all, 3 - it goes dark; +0x11A0 - since when he is in the second */
 #define FALLS_FOR 700           /* the game gives him a second */
@@ -56,8 +61,16 @@ static const Site Places[] = {
     {"TieTo", 0x8AC10, 24, "55 48 89 E5 48 8D A4 24 10 FF FF FF 48 89 9D 30 FF FF FF 48 89 BD 38 FF"},
     {"Pulling", 0x11A180, 24, "53 57 56 41 54 48 8D 64 24 88 48 89 CB 48 89 D6 44 89 C7 48 83 7B 10 00"},
     {"Senseless", 0x125440, 24, "48 8D 64 24 D8 89 C8 E8 54 83 01 00 E8 FF 3C FF FF B1 01 E8 D8 3F 01 00"},
+    {"Defeat", 0x124AD0, 24, "53 48 8D 64 24 E0 E8 C5 8C 01 00 E8 70 46 FF FF B1 01 E8 49 49 01 00 BB"},
+    {"Erases", 0x17F500, 24, "55 48 89 E5 48 8D 64 24 C0 48 89 5D E0 48 89 7D E8 48 89 75 F0 48 89 CB"},
+    {"DiedAtTheEnd", 0x17F7BA, 5, "E8 41 FD FF FF"},
+    {"DiedAsHeIsSaved", 0x17F8C6, 5, "E8 35 FC FF FF"},
     {"WakesUp", 0x7E3A0, 24, "48 8D 64 24 D8 48 89 C8 3B 50 14 7E 13 0F 1F 00 48 8B 80 20 04 00 00 48"},
     {"DarkEnds", 0x13D7E0, 24, "48 8D 64 24 D8 83 3D A4 2E 3B 00 02 75 0A 83 2D 6B C0 35 00 01 0F 1F 00"},
+    {"Creates", 0xBE80, 24, "55 48 89 E5 48 8D 64 24 C0 48 89 4D F0 48 89 55 F8 48 83 FA 01 75 15 48"},
+    {"ForSteps", 0x7EB00, 24, "53 56 48 8D 64 24 D8 48 89 CB 89 D6 F3 0F 10 43 28 0F 2F 05 88 38 28 00"},
+    {"SumOf", 0x1C900, 24, "0F 10 02 41 0F 10 20 66 0F 70 D8 FF 66 0F 70 D0 AA 66 0F 70 C8 55 0F C6"},
+    {"PushesCorners", 0x7DB30, 24, "F3 0F 7E 02 F3 0F 10 4A 08 0F 16 C1 41 0F 10 18 F3 0F 7E 11 F3 0F 10 61"},
 };
 
 typedef void (*TieFn)(BYTE *body, BYTE *to, const float *on, const float *place, float length, float hard);
@@ -66,11 +79,12 @@ typedef void (*WakeFn)(BYTE *body, int steps);
 typedef struct { BYTE of, part; DWORD id; float at[3], to[3]; } Pull;
 #define PULL_SIZE 26
 #define SEARCHES 255            /* the part of one who is searched */
+#define BY_FORCE 0x40           /* the part is not dragged by a hand but pulled by Kinesis or Throw: at — how hard, whether it is held back */
 
 static int g_able;              /* the code is where it is expected */
 
 /* what each of the others does to one who lies: told with his snapshots */
-static struct { Pull pull; DWORD came; BYTE *who, *part; } g_does[MAX_PLAYERS];
+static struct { Pull pull; DWORD came; BYTE *who, *part; BYTE *floats, *held, *was; } g_does[MAX_PLAYERS];   /* floats — whom his force holds, by what part, and of what he was till then */
 
 static float g_raised;          /* how far a friend has raised this player, 0…1 */
 #define SAFE 3                  /* so many places he has stood at are kept, a metre and more from one another: the last may be a step from the edge he falls over */
@@ -101,11 +115,46 @@ static void Senseless(int how)
     shut = GetTickCount();
 }
 
+/* The same moment, when the one who lies there has next to nothing of his health left: the end of the game, with «Load» and «Exit». He gets the little that is always left to him before the next step of the world
+   (Falls), and the picture may be made before that. (Till 0.9.83. SEEN: one who lay without feeling and was hurt once more had that menu before him, and no friend could raise him any more) */
+static SenselessFn g_defeat;
+static void Defeat(int how)
+{
+    static DWORD said;
+    if (!NetOn() || !g_among || Elapsed(GetTickCount(), (DWORD)g_among) > 2000 || U32AT(GAME(MODE), 0) != IN_LEVEL_MODE)
+    {
+        g_defeat(how);
+        return;
+    }
+    if (GetTickCount() - said > 1000)
+        Log("fallen no defeat among friends");
+    said = GetTickCount();
+}
+
+/* The game deletes the save of whoever has died: at that end of the game (0x17F780), and when it is to save him, on his way out or to another level, with health of less than a hundredth (0x17F7F0). Among friends nobody
+   dies: the file stays as it was saved last. (SEEN with 0.9.81: he was hurt a second time where he lay, and his story was gone.) What the player deletes himself in the menu comes from another place and goes */
+typedef void (*ErasesFn)(BYTE *);
+static ErasesFn g_erases;
+static void Erases(BYTE *list)
+{
+    const BYTE *from = (const BYTE *)_ReturnAddress();
+    if (g_among && Elapsed(GetTickCount(), (DWORD)g_among) < 5000 && (from == GAME(0x17F7BF) || from == GAME(0x17F8CB)))
+    {
+        Log("fallen his save stays");
+        return;
+    }
+    g_erases(list);
+}
+
 int FallenBegin(BYTE *image)
 {
     if (PlacesRight(image, Places, sizeof Places / sizeof Places[0], "fallen"))
+    {
         g_senseless = (SenselessFn)Detour(0x125440, 5, (void *)Senseless);
-    g_able = g_senseless != NULL;
+        g_defeat = (SenselessFn)Detour(0x124AD0, 6, (void *)Defeat);
+        g_erases = (ErasesFn)Detour(0x17F500, 9, (void *)Erases);
+    }
+    g_able = g_senseless && g_defeat && g_erases;
     return g_able;
 }
 
@@ -152,22 +201,106 @@ static int Pulls(Pull *p)
     return p->of != 0;
 }
 
+/* whom his force pulls: one another game counts */
+static int Forces(Pull *p)
+{
+    float to[3], hard;
+    int slowed, k;
+    BYTE *part = PowersHold(to, &hard, &slowed), *who = part ? PTRAT(part, 0x420) : NULL;
+    if (!who || (U32AT(who, 0xC) & 0xFF000000) != FLESH || !NetLed(who) || (k = PartAt(who, part)) < 0)
+        return 0;
+    p->of = (BYTE)NetAny(who, &p->id);
+    p->part = (BYTE)(k | BY_FORCE);
+    p->at[0] = hard;
+    p->at[1] = (float)slowed;
+    p->at[2] = 0;
+    memcpy(p->to, to, 12);
+    return p->of != 0;
+}
+
+/* what the game makes a body of while force holds it: it weighs nothing (FUN_100246dd0, FUN_100247750) */
+#define MADE_OF 0x418
+#define WEIGHTLESS 0x5B36E0
+
+static BYTE *Weightless(void)
+{
+    BYTE **kept = (BYTE **)GAME(WEIGHTLESS);
+    if (!*kept)
+    {
+        BYTE *of = ((BYTE *(*)(BYTE *, int))GAME(0xBE80))(GAME(0x301DE8), 1);
+        memcpy(of + 0x28, GAME(0x2EC200), 32);
+        ((void (*)(BYTE *, int))GAME(0x7EB00))(of, *(int *)GAME(0x2AE740));
+        *kept = of;
+    }
+    return *kept;
+}
+
+/* a part and all that hangs on it */
+static void MakeOf(BYTE *part, BYTE *of, int held, int depth)
+{
+    int n = (int)U32AT(part, 0x430), i;
+    PTRAT(part, MADE_OF) = of;
+    if (held)
+        U32AT(PTRAT(part, 0x18), 8) |= 0x4000000;
+    else
+        U32AT(PTRAT(part, 0x18), 8) &= ~0x4000000u;
+    for (i = 0; i < n && i < 64 && depth < 12; i++)
+        MakeOf(PTRAT(PTRAT(part, 0x438), i * 8), of, held, depth + 1);
+}
+
+/* The game's own pull of force, a step of the world (FUN_100246760, FUN_1002473c0): the four corners go towards the place, no harder than so much, and a fifth of the speed is taken off */
+static void Forced(BYTE *part, const Pull *p)
+{
+    float way[3], fast[3], far_ = 0, by;
+    int i;
+    for (i = 0; i < 3; i++)
+    {
+        way[i] = p->to[i] - F32AT(part, 0x250 + i * 4);
+        far_ += way[i] * way[i];
+    }
+    by = (far_ <= 2500 ? 0.02f : 1 / sqrtf(far_)) * min(max(p->at[0], 0.0f), 40.0f);
+    ((void (*)(float *, const BYTE *, const BYTE *))GAME(0x1C900))(fast, part + 0x220, part + 0x180);
+    for (i = 0; i < 3; i++)
+        way[i] = way[i] * by - (p->at[1] > 0 ? fast[i] * 0.2f : 0);
+    ((void (*)(BYTE *, const float *, const BYTE *))GAME(0x7DB30))(part + 0xF0, way, part + 0x220);
+    ((WakeFn)GAME(0x7E3A0))(PTRAT(part, 0x420), *(int *)GAME(0x2AE6D0));
+}
+
+/* one the force of another player lets go */
+static int Stands(const BYTE *who);
+
+static void Sinks(int from)
+{
+    if (g_does[from].floats && Stands(g_does[from].floats))
+        MakeOf(g_does[from].held, g_does[from].was, 0, 0);
+    g_does[from].floats = NULL;
+}
+
 /* goes with every snapshot of this player: the bytes it took */
 int FallenShot(BYTE *out)
 {
+    static int let_go;      /* so many more snapshots say that he has nobody any longer: his pull is not to go on in the other games till the last word of it is old */
     Pull p;
     int place = StoresSearches();
     if (!g_able)
         return 0;
     memset(&p, 0, sizeof p);
-    if (!Pulls(&p))
+    if (Pulls(&p) || Forces(&p))
+        let_go = 6;
+    else if (place >= 0)
     {
-        if (place < 0)
-            return 0;
         p.of = OF_PLAYER;
         p.id = (DWORD)place;
         p.part = SEARCHES;
     }
+    else if (let_go > 0)
+    {
+        let_go--;
+        p.of = OF_CREATURE;
+        p.id = 0xFFFFFFFF;
+    }
+    else
+        return 0;
     out[0] = OF_HAND;
     memcpy(out + 1, &p.id, 4);
     out[5] = p.of;
@@ -231,6 +364,19 @@ static int Stands(const BYTE *who)
     return 0;
 }
 
+/* the game together is over, the level goes on: nobody else holds anybody here */
+void FallenAlone(void)
+{
+    int i;
+    for (i = 0; i < MAX_PLAYERS; i++)
+    {
+        if (g_does[i].part && Stands(g_does[i].who))
+            LetGo(i);
+        Sinks(i);
+    }
+    memset(g_does, 0, sizeof g_does);
+}
+
 /* before each step of the world: whom this copy counts and another pulls */
 static void Pulled(DWORD now)
 {
@@ -238,11 +384,31 @@ static void Pulled(DWORD now)
     for (i = 0; i < MAX_PLAYERS; i++)
     {
         const Pull *p = &g_does[i].pull;
-        BYTE *who = NULL, *part = NULL;
+        BYTE *who = NULL, *part = NULL, *forced = NULL;
         if (g_does[i].came && Elapsed(now, g_does[i].came) < 400 && p->part != SEARCHES)
             who = p->of == OF_PLAYER ? (p->id == (DWORD)WireMe() ? NetMine() : NULL) : NetCounts(p->id);
-        if (who && U32AT(who, STATE) == SENSELESS && p->part < U32AT(who, 0x910))
-            part = PTRAT(PTRAT(who, 0x918), p->part * 8);
+        if (who && U32AT(who, STATE) == SENSELESS && (p->part & ~BY_FORCE) < (int)U32AT(who, 0x910))
+            part = PTRAT(PTRAT(who, 0x918), (p->part & ~BY_FORCE) * 8);
+        if (part && (p->part & BY_FORCE))
+        {
+            /* (a word lost is not to throw him farther) */
+            forced = Elapsed(now, g_does[i].came) < 150 ? part : NULL;
+            part = NULL;
+        }
+        if (g_does[i].floats && g_does[i].held != forced)
+            Sinks(i);
+        if (forced)
+        {
+            if (!g_does[i].floats && PTRAT(forced, MADE_OF) != Weightless())
+            {
+                g_does[i].was = PTRAT(forced, MADE_OF);
+                g_does[i].held = forced;
+                g_does[i].floats = who;
+                MakeOf(forced, Weightless(), 1, 0);
+                Log("fallen %d holds %X by force", i, p->id);
+            }
+            Forced(forced, p);
+        }
         if (g_does[i].part && g_does[i].part != part)
         {
             /* (one who is no more has taken his ties with him) */
@@ -290,8 +456,8 @@ static float FarFrom(const BYTE *a, const BYTE *b)
 
 static void Falls(BYTE *me, DWORD now)
 {
-    static DWORD fell, last;
-    static int down, saved, helped, said;
+    static DWORD fell, last, out;
+    static int down, saved, helped, said, asked;
     float most = F32AT(me, 0x103C);
     int i, able = 0, beside = -1, busy = 0;
     if (!(U32AT(me, STATE) & IS_DOWN))
@@ -307,7 +473,7 @@ static void Falls(BYTE *me, DWORD now)
         }
         if (down && helped >= HELPS && U32AT(me, STATE) == 0x200 && now - U32AT(me, COMES_ROUND) < QUICK)
             U32AT(me, COMES_ROUND) = now - QUICK;
-        down = saved = helped = said = 0;
+        down = saved = helped = said = asked = 0;
         g_raised = 0;
         return;
     }
@@ -352,6 +518,18 @@ static void Falls(BYTE *me, DWORD now)
     if (U32AT(me, STATE) == SENSELESS)
     {
         int rises = helped >= HELPS || (!busy && now - fell >= (DWORD)(!saved ? LIES : able ? WAITS : LIES));
+        if (rises && !asked)
+        {
+            asked = 1;
+            out = now - OUTSIDE;
+            if (helped < HELPS && AlarmCarries(me))
+            {
+                out = now;
+                g_stood = 0;
+                NetSay("carried", "");
+            }
+        }
+        rises &= now - out >= OUTSIDE;
         /* (+0x12A4: 0x10 - he comes to himself at that moment; without it he is dead for the game) */
         U32AT(me, 0x12A4) |= 0x10;
         /* (far ahead: a second in which the world stands still must not wake him) */
@@ -421,6 +599,22 @@ static void Depths(BYTE *me, BYTE *scene, DWORD now)
             memcpy(g_safe[0], at, 12);
             g_height = at[1];
             g_stood = min(g_stood + 1, SAFE);
+        }
+        return;
+    }
+    /* he had no floor under him for so long that it began to go dark, and he has come down on one after all */
+    if (U32AT(me, FALLS) >= 2 && U32AT(me, FALLS) < 4 && fabsf(F32AT(me, 0xC60)) < 1 && FloorThere(scene, at) && fabsf(at[1] - hips[1]) < 130)
+    {
+        static DWORD since, last;
+        if (now - last > 500)
+            since = now;
+        last = now;
+        if (now - since > 400)
+        {
+            Log("fallen has come down on a floor, stage %u", U32AT(me, FALLS));
+            U32AT(me, 8) &= ~0x80000u;
+            U32AT(me, FALLS) = 0;
+            ((QueueFn)GAME(0x1A890))(GAME(MAIN_QUEUE), Sees, NULL);
         }
         return;
     }

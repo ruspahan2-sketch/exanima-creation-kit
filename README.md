@@ -8,7 +8,7 @@ An unofficial editor and modding kit for **Exanima** (Bare Mettle Entertainment)
 
 ## Download
 
-Open **Releases** and take **`ExanimaCreationKit-0.9.82.zip`**. Unpack it into any folder except the game's and run `ExanimaCreationKit.exe`. Nothing has to be installed.
+Open **Releases** and take **`ExanimaCreationKit-0.9.83.zip`**. Unpack it into any folder except the game's and run `ExanimaCreationKit.exe`. Nothing has to be installed.
 
 The program is not signed, so Windows may ask whether you trust it: *More info* → *Run anyway*.
 

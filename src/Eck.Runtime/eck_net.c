@@ -103,22 +103,64 @@ typedef struct
     BYTE posture;                   /* POSTURE_EVADES, POSTURE_GUARDS: the two high bits of the byte that counts his parts */
     BYTE rests;                     /* a creature nobody is near to: it is out of the world there, and may be here */
     BYTE marks, look;               /* how he stands (STANDS_…); which way he looks, 256 to the whole turn */
+    BYTE mood[4];                   /* a creature: what its mind feels, for whoever senses minds (Feels) */
+    BYTE aims;                      /* he winds up a power or holds it: what he aims at, from the pelvis */
+    float aim[3];
     float power, way[BLADES][3];
 } Shot;
 
-/* of his stance, for the minds of those who look at him: he goes (+0x12EA), he is ready to fight (+0x12F6), he runs (+0x10F4, 4); a power hides him (+0xDF8, 0x10000 and 0x20000) */
+/* of his stance, for the minds of those who look at him: he goes (+0x12EA), he is ready to fight (+0x12F6), he runs (+0x10F4, 4); a power hides him (+0xDF8, 0x10000 and 0x20000); a golem
+   that waits for an alarm */
 #define STANDS_GOES 1
 #define STANDS_READY 2
 #define STANDS_RUNS 4
 #define STANDS_HIDDEN 0x18
+#define STANDS_ASLEEP 0x20
 #define HIDDEN 0x30000
-#define SHOT_HEAD 49
-#define SHOT_MOST (SHOT_HEAD + PARTS * 6 + THINGS * 12 + 4 + BLADES * 6)
+#define SHOT_HEAD 53
+#define SHOT_MOST (SHOT_HEAD + PARTS * 6 + THINGS * 12 + 4 + BLADES * 6 + 6)
+#define FARTHEST 4000.0f        /* what somebody aims at is told so far from him at most: the way there is what counts */
 
 static BYTE *BladeOf(BYTE *who, int i)
 {
     BYTE *held = i < (int)U32AT(who, 0x920) ? PTRAT(who, 0x928 + i * 8) : NULL;
     return held ? ((BYTE * (*)(BYTE *)) GAME(0x157220))(held) : NULL;
+}
+
+/* where he aims with a power, as his mind has answered the effect last: the player's by the mouse, a creature's by its foe (the two functions 0x160 of a mind) */
+static void Aims(BYTE *who, Shot *s)
+{
+    BYTE *mind = U32AT(who, 0x1240) ? PTRAT(who, 0xD40) : NULL;
+    float *at, far_ = 0;
+    int i;
+    if (!mind)
+        return;
+    at = (float *)(mind + (PTRAT(PTRAT(mind, 0), 0x160) == GAME(0xAF260) ? 0x920 : 0x854));
+    if (!Sane(at, 3, 1e6f))
+        return;
+    for (i = 0; i < 3; i++)
+    {
+        s->aim[i] = at[i] - s->place[i];
+        far_ += s->aim[i] * s->aim[i];
+    }
+    far_ = sqrtf(far_);
+    for (i = 0; i < 3 && far_ > FARTHEST; i++)
+        s->aim[i] *= FARTHEST / far_;
+    s->aims = 1;
+}
+
+/* What the mind of a creature feels, as the game reads it for one who senses minds (FUN_1001dfaf0: the light about its head): how alert it is, its anger, how it is roused, its fear. In the game of a guest that mind stands
+   still, and he would see everybody calm */
+static const struct { WORD at; float step; } Moods[4] = {{0x74, 0.4f}, {0x78, 0.05f}, {0x7C, 0.01f}, {0x974, 0.05f}};
+
+static void Feels(const BYTE *mind, BYTE mood[4])
+{
+    int i;
+    for (i = 0; i < 4; i++)
+    {
+        float v = F32AT(mind, Moods[i].at) + (i == 3 ? F32AT(mind, 0x978) - F32AT(mind, 0x7B4) : 0);
+        mood[i] = v > 0 ? (BYTE)min(v / Moods[i].step + 0.5f, 255.0f) : 0;
+    }
 }
 
 static int ReadBody(BYTE *who, Shot *s)
@@ -138,7 +180,7 @@ static int ReadBody(BYTE *who, Shot *s)
     s->phase = s->state & 0x800 ? (who == NetMine() ? FallenRaised() : 0) : F32AT(who, 0xA28);
     s->yaw = atan2f(F32AT(who, 0xA48), F32AT(who, 0xA50));
     s->look = (BYTE)(int)floorf(atan2f(F32AT(who, 0xCB0), F32AT(who, 0xCB8)) * (128 / 3.14159265f) + 0.5f);
-    s->marks = (BYTE)((who[0x12EA] ? STANDS_GOES : 0) | (who[0x12F6] ? STANDS_READY : 0) | (U32AT(who, 0x10F4) & 4 ? STANDS_RUNS : 0) | (U32AT(who, 0xDF8) & HIDDEN) >> 13);
+    s->marks = (BYTE)((who[0x12EA] ? STANDS_GOES : 0) | (who[0x12F6] ? STANDS_READY : 0) | (U32AT(who, 0x10F4) & 4 ? STANDS_RUNS : 0) | (U32AT(who, 0xDF8) & HIDDEN) >> 13 | (AlarmSleeps(who) ? STANDS_ASLEEP : 0));
     s->parts = (BYTE)n;
     memcpy(s->place, who + 0x2C4, 12);
     for (i = 0; i < 3; i++)
@@ -146,6 +188,9 @@ static int ReadBody(BYTE *who, Shot *s)
         s->feet[i] = F32AT(who, 0xADC + i * 4) - s->place[i];
         s->eyes[i] = F32AT(who, 0xB34 + i * 4) - s->place[i];
     }
+    Aims(who, s);
+    if (who != NetMine() && PTRAT(who, 0xD40))
+        Feels(PTRAT(who, 0xD40), s->mood);
     s->left[0] = F32AT(who, 0xD5C);
     s->left[1] = F32AT(who, 0xD58);
     s->left[2] = F32AT(who, 0xD74);
@@ -242,7 +287,7 @@ static int Pack(const Shot *s, BYTE *out)
     memcpy(p, &s->time, 4);
     memcpy(p + 4, &s->state, 4);
     p[8] = s->slot;
-    p[9] = (BYTE)(s->things | s->film << 3 | s->blades << 4 | s->rests << 6);
+    p[9] = (BYTE)(s->things | s->film << 3 | s->blades << 4 | s->rests << 6 | s->aims << 7);
     p[10] = (BYTE)(s->parts | s->posture >> 1 << 6);
     p = Put16(p + 11, s->phase, 4096);
     p = Put16(p, s->yaw, 10000);
@@ -256,6 +301,8 @@ static int Pack(const Shot *s, BYTE *out)
         p = Put16(p, s->left[i], 8192);
     *p++ = s->marks;
     *p++ = s->look;
+    memcpy(p, s->mood, 4);
+    p += 4;
     for (i = 0; i < s->parts; i++)
         p = PutTurn(p, s->turn[i]);
     for (i = 0; i < THINGS; i++)
@@ -274,6 +321,8 @@ static int Pack(const Shot *s, BYTE *out)
             for (k = 0; k < 3; k++)
                 p = Put16(p, s->way[i][k], 500);
     }
+    for (i = 0; i < 3 && s->aims; i++)
+        p = Put16(p, s->aim[i], 8);
     return (int)(p - out);
 }
 
@@ -292,11 +341,12 @@ static int Unpack(const BYTE *in, int size, Shot *s)
     s->film = p[9] >> 3 & 1;
     s->blades = p[9] >> 4 & 3;
     s->rests = p[9] >> 6 & 1;
+    s->aims = p[9] >> 7;
     s->parts = p[10] & 63;
     s->posture = (BYTE)(p[10] >> 6 << 1);
     if (s->parts < 2 || s->parts > PARTS || s->blades > BLADES)
         return 0;
-    for (n = SHOT_HEAD + s->parts * 6 + (s->blades ? 4 + s->blades * 6 : 0), i = 0; i < THINGS; i++)
+    for (n = SHOT_HEAD + s->parts * 6 + (s->blades ? 4 + s->blades * 6 : 0) + (s->aims ? 6 : 0), i = 0; i < THINGS; i++)
         n += s->things & 1 << i ? 12 : 0;
     if (size < n)
         return 0;
@@ -315,6 +365,8 @@ static int Unpack(const BYTE *in, int size, Shot *s)
         p = Get16(p, &s->left[i], 8192);
     s->marks = *p++;
     s->look = *p++;
+    memcpy(s->mood, p, 4);
+    p += 4;
     for (i = 0; i < s->parts; i++)
         p = GetTurn(p, s->turn[i]);
     for (i = 0; i < THINGS; i++)
@@ -334,6 +386,8 @@ static int Unpack(const BYTE *in, int size, Shot *s)
             for (k = 0; k < 3; k++)
                 p = Get16(p, &s->way[i][k], 500);
     }
+    for (i = 0; i < 3 && s->aims; i++)
+        p = Get16(p, &s->aim[i], 8);
     return (int)(p - in);
 }
 
@@ -578,6 +632,7 @@ static int Between2(const Puppet *p, Shot *out)
     out->posture = a->posture;
     out->marks = a->marks;
     out->look = a->look;
+    memcpy(out->mood, a->mood, 4);
     out->slot = a->slot;
     out->blades = a->blades;
     out->hot = a->hot;
@@ -585,6 +640,9 @@ static int Between2(const Puppet *p, Shot *out)
     out->kind = a->kind;
     out->power = a->power;
     memcpy(out->way, a->way, sizeof out->way);
+    out->aims = a->aims;
+    for (i = 0; i < 3; i++)
+        out->aim[i] = b->aims ? a->aim[i] + (b->aim[i] - a->aim[i]) * u : a->aim[i];
     return 1;
 }
 
@@ -637,6 +695,24 @@ static void Pose(Puppet *p, const Shot *s)
     p->posed = p->posed ? 2 : 1;
 }
 
+/* Whoever lies still falls asleep after a while, as every body of the game does (the bits 1 and 8 of +8), and nothing moves a part of him then: he is woken when he is to be elsewhere. (Till 0.9.82 a dead man who had
+   lain for a minute stayed where he was in the other games, wherever he was dragged: SEEN) */
+#define SLEEPS 9
+#define ELSEWHERE 3.0f
+static void Stirs(const Puppet *p)
+{
+    int i, k;
+    if (!(U32AT(p->who, 8) & SLEEPS) || !PTRAT(p->who, 0x420))
+        return;
+    for (i = 0; i < p->parts; i++)
+        for (k = 0; k < 3; k++)
+            if (fabsf(p->pose[i][0][k] - F32AT(p->part[i], 0x120 + k * 4)) > ELSEWHERE)
+            {
+                ((void (*)(BYTE *, int))GAME(0x7E3A0))(p->who, *(int *)GAME(0x2AE6D0));
+                return;
+            }
+}
+
 /* Whoever strikes (the state 2) has a weapon he strikes with (+0x988): the game reads it, without a look whether it is there, of him whom a blow meets and of the foe one wards off (FUN_100158ef0,
    FUN_100162f80). A led body is told to strike before its blades are told, and its hands may be given something else in the middle of it, which leaves the weapon at nought (FUN_100155480, FUN_100155a20;
    SEEN: read at an empty address in the guest's game). So he strikes with what is in his hands, or not at all */
@@ -681,6 +757,22 @@ static void States(Puppet *p, const Shot *s)
     who[0x12F6] = s->marks & STANDS_READY ? 1 : 0;
     U32AT(who, 0x10F4) = (U32AT(who, 0x10F4) & ~4u) | (s->marks & STANDS_RUNS ? 4 : 0);
     U32AT(who, 0xDF8) = (U32AT(who, 0xDF8) & ~HIDDEN) | (DWORD)(s->marks & STANDS_HIDDEN) << 13;
+    /* (whoever is led has the mind of a creature: what it aims at stands there) */
+    for (i = 0; i < 3 && s->aims && PTRAT(who, 0xD40); i++)
+        F32AT(PTRAT(who, 0xD40), 0x920 + i * 4) = p->place[i] + s->aim[i];
+    if (p->creature && PTRAT(who, 0xD40))
+    {
+        BYTE *mind = PTRAT(who, 0xD40);
+        for (i = 0; i < 4; i++)
+            F32AT(mind, Moods[i].at) = s->mood[i] * Moods[i].step;
+        F32AT(mind, 0x978) = F32AT(mind, 0x7B4) = 0;
+        if (AlarmShown(who, s->marks & STANDS_ASLEEP))
+            for (i = 0; i < p->parts; i++)
+            {
+                p->weight[i] = F32AT(p->part[i], 0x54);
+                F32AT(p->part[i], 0x54) *= p->light ? 400 : 1;
+            }
+    }
     F32AT(who, 0xCB0) = sinf(s->look * (3.14159265f / 128));
     F32AT(who, 0xCB4) = 0;
     F32AT(who, 0xCB8) = cosf(s->look * (3.14159265f / 128));
@@ -851,6 +943,7 @@ static void Step(Puppet *p)
             if (s.parts != p->parts)
                 return;
             Pose(p, &s);
+            Stirs(p);
             States(p, &s);
             F32AT(who, 0x12B0) = 1;
             who[0x12EE] = 0;
@@ -866,6 +959,7 @@ static void Step(Puppet *p)
     Marked(who, mind);
     if (WireMe() == 0 && !p->creature)
         Sees(mind);
+    PowersLed(who);
 }
 
 /* in the place of the game's step of a character: 1 — he is led, his own mind and muscles do nothing */
@@ -1267,6 +1361,7 @@ static void Leave(Puppet *p)
     {
         p->leaving = 4;
         p->id |= 0x20000000;        /* (nobody is to find him by his number any more) */
+        PowersGone(p->who);
         p->unseen = StoresUnseen(p->who);
         Thin(p, 1);
     }
@@ -1568,6 +1663,50 @@ static void Unknown(BYTE *who)
         Log("net %d ties of others to a body that goes", ties);
 }
 
+/* The lights about the heads, for one who senses minds: *0x56A6E0 — +8 how many rows, +0x10 the rows (0x20 bytes each, first the character, who has the number of his row, from 1, at +0x67C). The game clears a row when it
+   looks over the people the next time, and by then he may be no more (SEEN: a fault at 1E0679 as a player left whom somebody sensed) */
+#define SENSED 0x56A6E0
+
+/* the main thread, which paints them: no row for one who is not in the level */
+static char Unsensed(void *data)
+{
+    (void)data;
+    __try
+    {
+        BYTE *sense = PTRAT(GAME(SENSED), 0), *rows = sense ? PTRAT(sense, 0x10) : NULL, *me = PTRAT(GAME(PLAYER), 0), *level = me ? PTRAT(me, 0x10E8) : NULL, **all = level ? (BYTE **)PTRAT(level, 0x110) : NULL;
+        int n = rows ? (int)U32AT(sense, 8) : 0, m = all ? (int)U32AT(level, 0x10C) : 0, i, k;
+        for (i = 0; i < n && n <= 1024 && all; i++)
+        {
+            BYTE *who = PTRAT(rows, i * 0x20);
+            for (k = 0; who && k < m && all[k] != who; k++)
+                ;
+            if (who && (who == me || k == m))
+                PTRAT(rows, i * 0x20) = NULL;
+        }
+    }
+    __except (EXCEPTION_EXECUTE_HANDLER)
+    {
+        Log("net fault lights of the minds");
+    }
+    return 0;
+}
+
+/* before he goes: till the main thread has come round the own player stands in his row, whom the game never puts there (nought in the midst of the painting would be a fault as well) */
+static void Unsense(BYTE *who)
+{
+    BYTE *sense = PTRAT(GAME(SENSED), 0), *rows = sense ? PTRAT(sense, 0x10) : NULL, *me = PTRAT(GAME(PLAYER), 0);
+    int k;
+    /* (0x10 — a mind that is not to be sensed: he is among the people of the level for a moment longer, and the game would give him a row again) */
+    U32AT(who, 0x1228) |= 0x10;
+    k = (int)U32AT(who, 0x67C);
+    U32AT(who, 0x67C) = 0;
+    if (!rows || !me || k < 1 || k > (int)U32AT(sense, 8))
+        return;
+    if (PTRAT(rows, (size_t)(k - 1) * 0x20) == who)
+        PTRAT(rows, (size_t)(k - 1) * 0x20) = me;
+    Later(Unsensed, NULL);
+}
+
 /* out of the level, as the game takes away one who has got out of its grid (FUN_1000ac2a0) */
 static void TakeAway(Puppet *p)
 {
@@ -1599,7 +1738,10 @@ static void TakeAway(Puppet *p)
                 U32AT(mind, 0x50) = 2;
         }
         U32AT(who, 8) |= 0x80000;
+        Unsense(who);
         ((void (*)(BYTE *, BYTE *, int))GAME(0x5BED0))(PTRAT(who, 0x1000), PTRAT(who, 0x18), 1);
+        PowersForget(who);
+        ThingsForget(who);
         Log("net body %X goes", p->id);
     }
     Forget(p);
@@ -1706,8 +1848,8 @@ static DWORD g_ways;
 
 /* ------------------------------------------------------------------ words for the player: lines «say» of the file, in the letters of the game's font */
 
-enum { TOLD_CAME, TOLD_GONE, TOLD_LOST, TOLD_CONTENT, TOLD_VERSION, TOLD_FELL, TOLD_WAIT, TOLD_AWAY, TOLD_GIVEN, TOLD_TAKEN, TOLD_OTHERS, TOLD_COUNT = TOLD_OTHERS + 7 };
-static const char *const ToldNames[TOLD_COUNT] = {"came", "gone", "lost", "content", "version", "fell", "wait", "away", "given", "taken", "alone", "down", "helps", "lies", "rises", "chasm", "price"};
+enum { TOLD_CAME, TOLD_GONE, TOLD_LOST, TOLD_CONTENT, TOLD_VERSION, TOLD_FELL, TOLD_WAIT, TOLD_AWAY, TOLD_GIVEN, TOLD_TAKEN, TOLD_OTHERS, TOLD_COUNT = TOLD_OTHERS + 9 };
+static const char *const ToldNames[TOLD_COUNT] = {"came", "gone", "lost", "content", "version", "fell", "wait", "away", "given", "taken", "alone", "down", "helps", "lies", "rises", "chasm", "price", "nobody", "carried"};
 static char g_told_text[2][TOLD_COUNT][160];    /* in Russian, in English */
 
 static void SayLine(const char *line, int english)
@@ -2305,6 +2447,15 @@ int NetPlay(int place, double *play)
     return 1;
 }
 
+int NetShown(const BYTE *who, double *play)
+{
+    const Puppet *p = g_led ? PuppetOf(who) : NULL;
+    if (!p || !p->playing || !p->posed || p->leaving)
+        return 0;
+    *play = p->play;
+    return 1;
+}
+
 BYTE *NetBody(int from, int of, DWORD id)
 {
     Puppet *p = of == OF_PLAYER ? &g_puppets[from] : from == 0 ? CreatureOf(id) : NULL;
@@ -2377,6 +2528,8 @@ const char *NetNameOf(const BYTE *who)
 
 /* ------------------------------------------------------------------ the creatures of the host */
 
+#define WITHERED 1              /* (whoever has been alive has none of it, one who has been raised a fifth) */
+static Puppet *CreatureOf(DWORD id);
 static BYTE *g_all[1000];
 static int g_sorted;                    /* a guest: his own creatures have been compared with the host's */
 
@@ -2394,13 +2547,40 @@ static int IsMade(const BYTE *who)
 
 /* Two copies may have come to a level with stories of their own: the number of a creature here is then another's there, one who lives there has long been dead here. So the host tells whoever comes who is in the
    level: those of the guest's own copy who are the same are led, the others go, and those he has not are asked for (WhoIs). Who he is: name, build, face, race — what he wears and holds the stores tell */
-typedef struct { DWORD id, sign; float at[3]; BYTE dead, taken, rest[2]; } Being;
+typedef struct { DWORD id, sign; float at[3]; BYTE dead, taken, gone, rest; } Being;      /* gone — how far he is a dead man who walks (+0x90 of the record), hundredths */
 static Being *g_beings;
 static int g_being_count;               /* of a guest; -1 — the host has not told yet */
 
+static BYTE Withered(const BYTE *record)
+{
+    float how = F32AT(record, 0x90);
+    return how > 0 && how <= 1 ? (BYTE)(how * 100 + 0.5f) : 0;
+}
+
+/* The main thread: he has been raised from the dead in the host's game by a power of the mind, and has the skin of one since (FUN_1001e29c0): here too */
+static char Withers(void *data)
+{
+    DWORD id = (DWORD)(ULONG_PTR)data;
+    Puppet *p = CreatureOf(id);
+    BYTE *who = p && !p->leaving ? p->who : NULL;
+    __try
+    {
+        if (who && PTRAT(who, 0x10A0) && Withered(PTRAT(who, 0x10A0)) < WITHERED)
+        {
+            ((void (*)(BYTE *))GAME(0x1E29C0))(who);
+            Log("net %X is one of the dead who walk", id);
+        }
+    }
+    __except (EXCEPTION_EXECUTE_HANDLER)
+    {
+        Log("net fault withers");
+    }
+    return 0;
+}
+
 void NetTellPeople(int to)
 {
-    int n = People(g_scene, g_all, 1000), i, k = 0;
+    int n = Everybody(g_scene, g_all, 1000), i, k = 0;
     Being *all = (Being *)calloc((size_t)n + 1, sizeof *all);
     if (!all)
         return;
@@ -2412,6 +2592,7 @@ void NetTellPeople(int to)
         all[k].id = NumberOf(who);
         all[k].sign = BodySign(record);
         all[k].dead = !Alive(who);
+        all[k].gone = Withered(record);
         memcpy(all[k++].at, who + 0x2C4, 12);
     }
     WireSay(to, SAY_PEOPLE, all, k * (int)sizeof *all);
@@ -2449,7 +2630,11 @@ static void Beings(const BYTE *data, int size)
             Leave(p);
         }
         else if (k < n)
+        {
             p->missed = 0;
+            if (all[k].gone >= WITHERED && p->who && PTRAT(p->who, 0x10A0) && Withered(PTRAT(p->who, 0x10A0)) < WITHERED)
+                Later(Withers, (void *)(ULONG_PTR)p->id);
+        }
     }
 }
 
@@ -2511,7 +2696,7 @@ static void Sort(void)
 /* a guest: everybody of the level who is no player is the host's, and stands till the host tells of him */
 static void TakeCreatures(BYTE *scene)
 {
-    int n = People(scene, g_all, 1000), i, k = CREATURES, taken = 0;
+    int n = Everybody(scene, g_all, 1000), i, k = CREATURES, taken = 0;
     for (i = 0; i < n; i++)
     {
         BYTE *who = g_all[i];
@@ -2550,7 +2735,7 @@ static void TellCreatures(BYTE *scene, DWORD now)
     static Shot s;
     static BYTE bytes[SHOT_MOST];
     static DWORD next;
-    int n = People(scene, g_all, 1000), i, j, k, have = 0, sent = 0, from = 0;
+    int n = Everybody(scene, g_all, 1000), i, j, k, have = 0, sent = 0, from = 0;
     for (i = 0; i < n; i++)
         if (next && PTRAT(g_all[i], 0x10A0) && NumberOf(g_all[i]) == next)
             from = i;
@@ -2618,7 +2803,7 @@ static void TellCreatures(BYTE *scene, DWORD now)
 static struct { DWORD id, since, last, asked; } g_unknown[64];
 
 /* a creature this copy has not: it has come since the level began. The host is asked who that is. One of the level's own (0x80000000) this copy makes itself, sooner or later (SEEN: three
-   seconds after the level began, with two games starting on one computer): it is asked for only when it has not come for some time, else there would be two of it */
+   seconds after the level began, with two games starting on one computer): it is asked for only when all of those are there and have been compared, else there would be two of it */
 static void WhoIs(DWORD id)
 {
     static int next;
@@ -2635,7 +2820,9 @@ static void WhoIs(DWORD id)
         g_unknown[i].asked = 0;
     }
     g_unknown[i].last = now;
-    if (((id & 0x80000000) && now - g_unknown[i].since < 4000 && !(g_sorted && SIM_NOW() - g_arrived > 5000)) || (g_unknown[i].asked && Elapsed(now, g_unknown[i].asked) < 3000))
+    if (WorkerDresses())
+        g_unknown[i].since = now;
+    if (((id & 0x80000000) && (!g_sorted || now - g_unknown[i].since < 1500)) || (g_unknown[i].asked && Elapsed(now, g_unknown[i].asked) < 3000))
         return;
     g_unknown[i].asked = now | 1;
     WireSay(0, SAY_WHO, &id, 4);
@@ -2912,6 +3099,7 @@ static void Heard(const Message *m)
         SayTo(TOLD_GONE, WireName(from));
         g_others[from].locale = 0;
         ThingsGone(from);
+        PowersLeft(from);
         if (from == g_tempo_of)
             TimeAlone();
         break;
@@ -2936,6 +3124,7 @@ static void Heard(const Message *m)
         {
             g_others[from].locale = 0;
             ThingsGone(from);
+            PowersLeft(from);
         }
         break;
     case SAY_LOOK:
@@ -2956,9 +3145,15 @@ static void Heard(const Message *m)
             memcpy(&g_others[from].locale, m->data, 4);
             memcpy(&g_others[from].gate, m->data + 4, 4);
             if (g_others[from].locale != *(int *)GAME(LOCALE))
+            {
                 ThingsGone(from);
+                PowersLeft(from);
+            }
             else
+            {
                 RolesAgain();
+                PowersAgain();
+            }
             if (g_others[from].locale == *(int *)GAME(LOCALE) && g_game.host)
             {
                 Sky now;
@@ -3056,6 +3251,15 @@ static void Heard(const Message *m)
     case SAY_GO:
         if (m->size == sizeof(Way) && (from == 0 || g_game.host) && g_others[from].locale == *(int *)GAME(LOCALE))
             Go((const Way *)m->data);
+        break;
+    case SAY_CAST:
+    case SAY_ENDS:
+    case SAY_RUNS:
+        if (g_others[from].locale == *(int *)GAME(LOCALE))
+            PowersHeard(from, m->type, m->data, m->size);
+        break;
+    case SAY_ALARM:
+        AlarmHeard(from, m->data, m->size);
         break;
     case SAY_TIES:
     case SAY_MEET:
@@ -3202,11 +3406,7 @@ static void ShotCame(int from, const BYTE *data, int size)
         {
             Puppet *c = CreatureOf(id);
             if (!c)
-            {
-                /* (those the level began with are found by this copy itself: see TakeCreatures) */
-                if (SIM_NOW() - g_arrived > 3000)
-                    WhoIs(id);
-            }
+                WhoIs(id);
             else
             {
                 Take(c, &s);
@@ -3245,6 +3445,7 @@ static void Fresh(void)
 static void Over(void)
 {
     int i;
+    FallenAlone();
     for (i = 0; i < MAX_PLAYERS; i++)
     {
         ThingsGone(i);
@@ -3258,6 +3459,7 @@ static void Over(void)
             Free(&g_puppets[i]);
     ThingsLevel(NULL);
     RolesLevel();
+    PowersAlone();
     TimeAlone();
     Fresh();
     g_game.on = g_game.host = 0;
@@ -3321,6 +3523,7 @@ static void Together(BYTE *player)
     FallenStep(Mine(), g_scene, now);
     ThingsStep(now);
     RolesStep(g_scene, now);
+    PowersStep(now);
     if (g_game.host)
     {
         static DWORD listed;
@@ -3460,6 +3663,7 @@ static char Tick(void *data)
             AwakeLevel();
             FallenLevel();
             RolesLevel();
+            PowersLevel();
             ThingsLevel(scene);
             if (g_game.on && scene)
             {
@@ -3501,7 +3705,7 @@ static char Tick(void *data)
                     Armed(g_puppets[i].who);
                 else if (g_puppets[i].leaving > 1)
                     g_puppets[i].leaving--;
-                else if (g_puppets[i].leaving && LeavesNow() && !AwakeTurns(g_puppets[i].who) && (!g_puppets[i].who || StoresNotSeen(g_puppets[i].unseen)))
+                else if (g_puppets[i].leaving && LeavesNow() && !AwakeTurns(g_puppets[i].who) && (!g_puppets[i].who || (StoresNotSeen(g_puppets[i].unseen) && !PowersKeep(g_puppets[i].who))))
                     TakeAway(&g_puppets[i]);
         }
     }
@@ -3719,6 +3923,8 @@ static int Hooks(void)
         whole &= AwakeBegin(g_of_image);
         whole &= FallenBegin(g_of_image);
         whole &= RolesBegin(g_of_image);
+        whole &= PowersBegin(g_of_image);
+        whole &= AlarmBegin(g_of_image);
         g_travel = (TravelFn)Detour(0x1250E0, 10, (void *)OnTravel);
         if (!g_travel)
             Log("net travel off");
@@ -3734,6 +3940,7 @@ static int Hooks(void)
     ((QueueFn)GAME(0x1A890))(GAME(SIM_QUEUE), Tick, NULL);
     if (g_game.on || g_offered)
         ((QueueFn)GAME(0x1A890))(GAME(MAIN_QUEUE), Goes, NULL);
+    Log("net whole, detours %d of %d", Detours(), MOST_DETOURS);
     done = 1;
     return 1;
 }
