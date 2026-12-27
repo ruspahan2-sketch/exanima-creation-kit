@@ -648,6 +648,7 @@ static char Unseen(void *data)
         for (i = 0; (w = Window(i)) != NULL; i++)
             if (Whose(w) == (BYTE *)data && Shut(w))
                 i = -1;
+        RolesUnseen((BYTE *)data);
     }
     __except (EXCEPTION_EXECUTE_HANDLER)
     {
@@ -1141,7 +1142,24 @@ static int Whole(const Told *rows, int n, const Row *had, int count, Row *out)
     return all;
 }
 
-/* what has changed; how many there are now. come, went — so many have been put there, taken */
+/* the same words tell that it is in his bag, or on him: it has only been moved there */
+static int Stays(const Told *rows, int n, const Told *of)
+{
+    int i;
+    for (i = 0; i < n; i++)
+        if (rows[i].gone != GOES && rows[i].where < HAND && rows[i].number == of->number && rows[i].tag == of->tag)
+            return 1;
+    return 0;
+}
+
+static int Out(Row *now, int had, int k)
+{
+    memmove(&now[k], &now[k + 1], (size_t)(had - k - 1) * sizeof *now);
+    return had - 1;
+}
+
+/* What has changed; how many there are now. come, went — so many have been put there, taken. What he holds is in the list of his bag as well, with a mark that it is not to be seen there. A thing with a number of its
+   own is in his bag or on him, and if two have moved it at the same moment, it is where the last of them has put it. (SEEN: a companion took up a tool, and the others had it in his hand alone: his window did not show it) */
 static int Change(const Told *rows, int n, Row *now, int had, int *come, int *went)
 {
     int i, k;
@@ -1149,16 +1167,27 @@ static int Change(const Told *rows, int n, Row *now, int had, int *come, int *we
     {
         const Told *r = &rows[i];
         DWORD here = r->gone == GOES ? Here(r->tag, r->number) : StoreNumber(r->tag, r->number, r->data, r->size, r->flags);
-        int own = (r->number & 0xC0000000) != 0, best = -1, most = 0;
+        int own = (r->number & 0xC0000000) != 0, hand = r->where >= HAND, best = -1, most = 0;
         if (r->gone == WEARS)
             continue;
+        if (own && here && !hand && r->gone == GOES && !Stays(rows, n, r))
+        {
+            /* it leaves him, wherever he has it by now */
+            for (k = had; k-- > 0;)
+                if (now[k].number == here)
+                {
+                    *went += now[k].where < HAND;
+                    had = Out(now, had, k);
+                }
+            continue;
+        }
         for (k = 0; k < had; k++)
         {
             int good = 0;
             if (own && here)
-                good = now[k].number == here ? 1 : 0;
+                good = now[k].number == here && (now[k].where == r->where || (!hand && now[k].where < HAND));
             else if (own ? r->gone == GOES && Written(now[k].number, r) : r->gone == GOES && now[k].number == here)
-                good = now[k].where == r->where ? 1 : 0;
+                good = now[k].where == r->where;
             if (good)
                 good += (now[k].where == r->where) * 4 + (now[k].marks == r->marks) * 2 + (now[k].x == r->x && now[k].y == r->y);
             if (good > most)
@@ -1171,9 +1200,8 @@ static int Change(const Told *rows, int n, Row *now, int had, int *come, int *we
         {
             if (best < 0)
                 continue;
-            memmove(&now[best], &now[best + 1], (size_t)(had - best - 1) * sizeof *now);
-            had--;
-            ++*went;
+            had = Out(now, had, best);
+            *went += !hand;
             continue;
         }
         if (!here || (best < 0 && had == 2 * MOST_ROWS))
@@ -1181,7 +1209,7 @@ static int Change(const Told *rows, int n, Row *now, int had, int *come, int *we
         if (best < 0)
         {
             best = had++;
-            ++*come;
+            *come += !hand;
         }
         now[best].where = r->where;
         now[best].gone = 0;

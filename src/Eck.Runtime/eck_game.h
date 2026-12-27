@@ -157,6 +157,10 @@ void SavesTell(void);
 /* eck_words.c: 1 — the player has chosen English in the settings (a copy without the words is Russian); 1 — the game itself speaks Russian now (one without the words does not) */
 int WordsEnglish(void);
 int WordsRussian(void);
+/* the game's own words of a line of a talk that has just been shown, with their {…}, and the names of the two who talk; 0 — not known. The same line in the language of this copy; 0 — as it is */
+int WordsWere(const char *shown, int n, char *was, int most, char *first, char *second);
+int WordsHere(const char *was, int n, char *out, int most);
+void WordsText(char **to, const char *s, int n);    /* a string the game owns; none of it (0) — it is given back */
 
 /* eck_runtime.c: a page the game's calls can reach (their operand is 32 bits); the queues are made while the game starts — 0, they were not */
 BYTE *NearPage(void);

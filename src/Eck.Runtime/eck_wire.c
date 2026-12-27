@@ -17,7 +17,7 @@
 #include "eck_runtime.h"
 #include "eck_wire.h"
 
-#define PROTOCOL 4
+#define PROTOCOL 5
 #define MOST_MESSAGE (4 << 20)
 #define MOST_WAITING (16 << 20)
 #define SHOTS 256

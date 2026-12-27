@@ -18,6 +18,7 @@
 #include <psapi.h>
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "eck_game.h"
 
@@ -708,12 +709,89 @@ static void OnPower(void *table, char **text, DWORD index)
         Translate(text);
 }
 
+/* The lines said last, as they were shown and as the game has them: a game together tells them in the language of whoever hears them (eck_roles.c) */
+#define SAID 64
+#define MOST_SAID 1500
+static struct { char *shown, *was; int n, of; char name[2][32]; } g_said[SAID];
+static int g_said_next;
+static SRWLOCK g_said_lock = SRWLOCK_INIT;
+
 static void OnSay(void *talk, char **text)
 {
+    static char was[MOST_SAID];     /* (under the lock) */
+    BYTE **with = (BYTE **)PTRAT(talk, 0x40);
+    int of = *text ? (int)LengthOf(*text) : 0, n, i;
+    AcquireSRWLockExclusive(&g_said_lock);
+    if (of > 0 && of < MOST_SAID && NetOn())
+        memcpy(was, *text, of);
+    else
+        of = 0;
     if (g_language == RUSSIAN)
         Translate(text);
     ((SayFn)GAME(Was[ON_SAY]))(talk, text);
+    n = *text ? (int)LengthOf(*text) : 0;
+    if (of && n > 0 && n < MOST_SAID)
+    {
+        i = g_said_next++ & (SAID - 1);
+        free(g_said[i].shown);
+        g_said[i].shown = (char *)malloc((size_t)n + of);
+        g_said[i].n = g_said[i].shown ? n : 0;
+        g_said[i].of = of;
+        if (g_said[i].shown)
+        {
+            memcpy(g_said[i].shown, *text, n);
+            g_said[i].was = g_said[i].shown + n;
+            memcpy(g_said[i].was, was, of);
+        }
+        memset(g_said[i].name, 0, sizeof g_said[i].name);
+        for (n = 0; with && n < 2 && n < (int)U32AT(talk, 0x38); n++)
+            if (with[n] && PTRAT(with[n], 0) == GAME(0x31B4C8) && PTRAT(with[n], 0x10A0))
+                memcpy(g_said[i].name[n], PTRAT(with[n], 0x10A0) + 0xC, 31);
+    }
+    ReleaseSRWLockExclusive(&g_said_lock);
 }
+
+int WordsWere(const char *shown, int n, char *was, int most, char *first, char *second)
+{
+    int i, k, of = 0;
+    AcquireSRWLockShared(&g_said_lock);
+    for (i = 1; i <= SAID && !of; i++)
+    {
+        k = (g_said_next - i) & (SAID - 1);
+        if (g_said[k].n != n || memcmp(g_said[k].shown, shown, n) || g_said[k].of > most)
+            continue;
+        of = g_said[k].of;
+        memcpy(was, g_said[k].was, of);
+        memcpy(first, g_said[k].name[0], 32);
+        memcpy(second, g_said[k].name[1], 32);
+    }
+    ReleaseSRWLockShared(&g_said_lock);
+    return of;
+}
+
+int WordsHere(const char *was, int n, char *out, int most)
+{
+    static __int64 room[MOST_SAID / 8 + 3];     /* as the game has a string: its length before it. (The main thread) */
+    char *s = (char *)(room + 1), *ru = NULL;
+    if (n < 1 || n >= MOST_SAID)
+        return 0;
+    room[0] = n;
+    memcpy(s, was, n);
+    s[n] = 0;
+    if (WordsRussian())
+        ru = RussianFor(s);
+    if (ru)
+    {
+        s = ru;
+        n = (int)LengthOf(ru);
+    }
+    if (n >= most)
+        return 0;
+    memcpy(out, s, n);
+    return n;
+}
+
+void WordsText(char **to, const char *s, int n) { SetText(to, s, n); }
 
 static void OnClothes(BYTE *item, char **title, char **text)
 {

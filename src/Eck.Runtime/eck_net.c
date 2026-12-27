@@ -48,8 +48,13 @@ static const Site Places[] = {
     {"Actor", 0x132430, 24, "53 56 48 8D 64 24 A8 48 89 CA 31 F6 48 8B 0D FD D7 3B 00 48 8B 05 F6 D7"},
     {"Adds", 0x1B9FA0, 24, "55 48 89 E5 48 8D 64 24 A0 48 89 4D E8 89 55 F8 4C 89 45 F0 C6 45 E4 00"},
     {"Follow", 0x162740, 24, "53 48 8D 64 24 A0 66 0F 7F 74 24 40 66 44 0F 7F 44 24 50 48 89 CB 0F 28"},
+    {"Head", 0x163BB0, 24, "53 57 56 41 54 41 55 48 8D 64 24 D0 48 89 CB 48 83 BB 48 0D 00 00 00 0F"},
     {"Joints", 0x89D80, 24, "53 57 56 41 54 41 55 41 56 41 57 48 8D A4 24 40 FF FF FF 66 0F 7F B4 24"},
     {"Zone", 0xAF630, 24, "53 57 56 48 8D 64 24 D0 48 89 CB 48 8B 7B 28 48 8B 73 60 F3 0F 10 87 B4"},
+    {"Map", 0xAC2A0, 24, "55 48 89 E5 48 8D 64 24 A0 48 89 5D D0 48 89 75 D8 48 89 CB 48 C7 45 F0"},
+    {"Unmap", 0xAC570, 24, "53 48 8D 64 24 E0 48 89 CB 48 8B 43 28 8B 80 F8 0D 00 00 83 E0 02 76 20"},
+    {"Near", 0xAF810, 24, "55 48 89 E5 48 8D A4 24 40 FF FF FF 48 89 9D 70 FF FF FF 48 89 B5 78 FF"},
+    {"Faces", 0xBE710, 24, "53 57 56 41 54 41 55 41 56 48 8D A4 24 78 FF FF FF 66 0F 7F 74 24 30 66"},
     {"Leaves", 0xAF590, 24, "C7 81 00 02 00 00 00 00 00 00 4C 8B 49 28 49 83 B9 A0 09 00 00 00 74 18"},
     {"SceneRemove", 0x5BED0, 24, "53 56 48 8D 64 24 D8 48 89 D3 44 89 C6 44 8B 81 D4 03 00 00 49 63 C0 48"},
     {"GetMem", 0xED70, 24, "53 48 8D 64 24 E0 48 89 CB 48 89 D1 FF 15 96 C7 29 00 48 89 03 90 48 8D"},
@@ -69,6 +74,8 @@ static const Site Places[] = {
     {"ItemIndex", 0x104660, 24, "53 57 56 B8 FF FF FF FF 45 31 DB 44 8B 41 08 41 83 E8 01 EB 4E 0F 1F 00"},
     {"ItemNumber", 0x104580, 24, "B8 01 00 00 00 8B 51 08 83 EA 01 85 D2 7C 49 41 B8 FF FF FF FF 0F 1F 00"},
     {"ItemAdd", 0x1046F0, 24, "55 48 89 E5 48 8D 64 24 A0 48 89 4D E8 89 55 F8 4C 89 45 F0 C6 45 E4 00"},
+    {"NoCompanion", 0x17B5B0, 24, "53 30 C0 8B 15 C7 54 37 00 83 EA 01 85 D2 7C 50 41 B8 FF FF FF FF 66 90"},
+    {"ActorIndex", 0x1BA3C0, 24, "53 57 56 B8 FF FF FF FF 45 31 DB 44 8B 41 08 41 83 E8 01 EB 4E 0F 1F 00"},
     {"ActorGone", 0x1BA430, 24, "53 56 48 8D 64 24 C8 48 89 CB E8 81 FF FF FF 89 C6 85 F6 0F 8C 81 00 00"},
     {"ItemGone", 0x102520, 24, "53 57 56 48 8D 64 24 C0 89 CB 89 D8 25 00 00 00 80 76 09 48 8B 35 F6 D3"},
     {"Travel", 0x1250E0, 24, "53 57 56 41 54 48 8D 64 24 D8 48 89 CB 40 30 F6 83 3D 79 AE 3C 00 00 0F"},
@@ -95,10 +102,17 @@ typedef struct
     BYTE film;                      /* a clip of the project's leads him: whom his limbs meet, is told by his own game */
     BYTE posture;                   /* POSTURE_EVADES, POSTURE_GUARDS: the two high bits of the byte that counts his parts */
     BYTE rests;                     /* a creature nobody is near to: it is out of the world there, and may be here */
+    BYTE marks, look;               /* how he stands (STANDS_…); which way he looks, 256 to the whole turn */
     float power, way[BLADES][3];
 } Shot;
 
-#define SHOT_HEAD 47
+/* of his stance, for the minds of those who look at him: he goes (+0x12EA), he is ready to fight (+0x12F6), he runs (+0x10F4, 4); a power hides him (+0xDF8, 0x10000 and 0x20000) */
+#define STANDS_GOES 1
+#define STANDS_READY 2
+#define STANDS_RUNS 4
+#define STANDS_HIDDEN 0x18
+#define HIDDEN 0x30000
+#define SHOT_HEAD 49
 #define SHOT_MOST (SHOT_HEAD + PARTS * 6 + THINGS * 12 + 4 + BLADES * 6)
 
 static BYTE *BladeOf(BYTE *who, int i)
@@ -123,6 +137,8 @@ static int ReadBody(BYTE *who, Shot *s)
     /* (one who lies plays none: it says how far a friend has raised him, eck_fallen.c) */
     s->phase = s->state & 0x800 ? (who == NetMine() ? FallenRaised() : 0) : F32AT(who, 0xA28);
     s->yaw = atan2f(F32AT(who, 0xA48), F32AT(who, 0xA50));
+    s->look = (BYTE)(int)floorf(atan2f(F32AT(who, 0xCB0), F32AT(who, 0xCB8)) * (128 / 3.14159265f) + 0.5f);
+    s->marks = (BYTE)((who[0x12EA] ? STANDS_GOES : 0) | (who[0x12F6] ? STANDS_READY : 0) | (U32AT(who, 0x10F4) & 4 ? STANDS_RUNS : 0) | (U32AT(who, 0xDF8) & HIDDEN) >> 13);
     s->parts = (BYTE)n;
     memcpy(s->place, who + 0x2C4, 12);
     for (i = 0; i < 3; i++)
@@ -238,6 +254,8 @@ static int Pack(const Shot *s, BYTE *out)
         p = Put16(p, s->eyes[i], 60);
     for (i = 0; i < 4; i++)
         p = Put16(p, s->left[i], 8192);
+    *p++ = s->marks;
+    *p++ = s->look;
     for (i = 0; i < s->parts; i++)
         p = PutTurn(p, s->turn[i]);
     for (i = 0; i < THINGS; i++)
@@ -295,6 +313,8 @@ static int Unpack(const BYTE *in, int size, Shot *s)
         p = Get16(p, &s->eyes[i], 60);
     for (i = 0; i < 4; i++)
         p = Get16(p, &s->left[i], 8192);
+    s->marks = *p++;
+    s->look = *p++;
     for (i = 0; i < s->parts; i++)
         p = GetTurn(p, s->turn[i]);
     for (i = 0; i < THINGS; i++)
@@ -556,6 +576,8 @@ static int Between2(const Puppet *p, Shot *out)
     out->state = a->state;
     out->film = a->film;
     out->posture = a->posture;
+    out->marks = a->marks;
+    out->look = a->look;
     out->slot = a->slot;
     out->blades = a->blades;
     out->hot = a->hot;
@@ -655,6 +677,13 @@ static void States(Puppet *p, const Shot *s)
     U32AT(who, 0xDF4) = s->state;
     U32AT(who, 0x9B8) = s->slot;
     F32AT(who, 0xA28) = s->state & 0x800 ? 0 : s->phase;
+    who[0x12EA] = s->marks & STANDS_GOES ? 1 : 0;
+    who[0x12F6] = s->marks & STANDS_READY ? 1 : 0;
+    U32AT(who, 0x10F4) = (U32AT(who, 0x10F4) & ~4u) | (s->marks & STANDS_RUNS ? 4 : 0);
+    U32AT(who, 0xDF8) = (U32AT(who, 0xDF8) & ~HIDDEN) | (DWORD)(s->marks & STANDS_HIDDEN) << 13;
+    F32AT(who, 0xCB0) = sinf(s->look * (3.14159265f / 128));
+    F32AT(who, 0xCB4) = 0;
+    F32AT(who, 0xCB8) = cosf(s->look * (3.14159265f / 128));
     if (s->blades)
     {
         if (!p->blow || s->slot != p->slot || s->phase < p->phase - 0.02f)
@@ -729,11 +758,55 @@ static void Face(BYTE *who, float yaw)
     m[8] = c;
 }
 
+/* What else the game's own step keeps of where somebody is: his head, what others see of him, which way he turns. The minds of those who fight him aim there and look for him there, and he who wants
+   to say something finds only those whose eyes he sees. (Till 0.9.82 all of it stayed where the body had been made. SEEN: a guest could speak with nobody who had walked a few steps since) */
+#define HEAD_ABOVE 131.0f       /* what the game takes for one who has just been put somewhere (FUN_100170810) */
+static void Whereabouts(BYTE *who)
+{
+    static const WORD places[] = {0xA14, 0xA30, 0xBDC};
+    int i;
+    for (i = 0; i < 3; i++)
+        memcpy(who + places[i], who + 0xAB4, 12);
+    F32AT(who, 0xBE0) += HEAD_ABOVE;
+    memcpy(who + 0xCC0, who + 0xCB0, 12);
+    memcpy(who + 0xCFC, who + 0xCB0, 12);
+    memcpy(who + 0xB58, who + 0xB34, 12);
+    memcpy(who + 0xC94, who + 0xADC, 12);
+    memcpy(who + 0xC44, who + 0xBE8, 12);
+    ((void (*)(BYTE *))GAME(0x163BB0))(who);
+}
+
+/* His mark on the map the walkers find their way by: the game takes it away before each step of everybody, and sets it anew where he stands, unless he walks (FUN_1000b4570, FUN_1000bfea0). (Till 0.9.82
+   it stayed where the body had been made: they went round nobody there, and through him where he stood) */
+#define MAP_CELL 0.0333333f
+static void Marked(BYTE *who, BYTE *mind)
+{
+    BYTE *map = PTRAT(GAME(0x49C200), 0);
+    float x, z;
+    if (!map)
+        return;
+    ((void (*)(BYTE *))GAME(0xAC570))(mind);
+    x = (int)U32AT(map, 0x10) * 0.5f + F32AT(who, 0xAB4) * MAP_CELL;
+    z = (int)U32AT(map, 0x14) * 0.5f + F32AT(who, 0xABC) * MAP_CELL;
+    /* (whoever stands at the very edge of the map is taken out of the level by the game: that is his own game's to do) */
+    if (U32AT(who, 0xDF4) != 1 && x > 8 && z > 8 && x < (int)U32AT(map, 0x10) - 8 && z < (int)U32AT(map, 0x14) - 8)
+        ((void (*)(BYTE *))GAME(0xAC2A0))(mind);
+}
+
+/* Whom he has before him, as the game writes it down for its own player at every step: who is near and to be seen, how near, and how much he faces them. A creature is on its guard against whoever
+   faces it, and reads that in HIS mind (FUN_1000ab060). (Till 0.9.82 the mind of a led body kept nothing. SEEN: a creature of the host that flew at the host after two seconds stood before a guest
+   and did nothing till it was struck) */
+static void Sees(BYTE *mind)
+{
+    ((void (*)(BYTE *))GAME(0xAF810))(mind);
+    ((void (*)(BYTE *))GAME(0xBE710))(mind);
+}
+
 static void Forget(Puppet *p);
 
 static void Step(Puppet *p)
 {
-    BYTE *who = p->who;
+    BYTE *who = p->who, *mind;
     const Shot *newest;
     DWORD now = SIM_NOW(), passed;
     Shot s;
@@ -785,8 +858,14 @@ static void Step(Puppet *p)
         }
     }
     ((void (*)(BYTE *, float *, float))GAME(0x162740))(who, (float *)(who + 0x2C4), 0);
-    if (PTRAT(who, 0xD40))
-        ((void (*)(BYTE *))GAME(0xAF630))(PTRAT(who, 0xD40));
+    Whereabouts(who);
+    mind = PTRAT(who, 0xD40);
+    if (!mind)
+        return;
+    ((void (*)(BYTE *))GAME(0xAF630))(mind);
+    Marked(who, mind);
+    if (WireMe() == 0 && !p->creature)
+        Sees(mind);
 }
 
 /* in the place of the game's step of a character: 1 — he is led, his own mind and muscles do nothing */
@@ -1054,6 +1133,7 @@ static int LookInto(const BYTE *look, int size, BYTE *record)
     s.flags = 0x38;
     if (!((char (*)(BYTE *, Stream *))GAME(0x115450))(record, &s))
         return 0;
+    RolesStrange(record);
     p += 4 + bytes;
     memcpy(&things, p, 4);
     p += 4;
@@ -1114,7 +1194,7 @@ static char Make(void *data)
             p->leaving = 1;
             return 0;
         }
-        ((void (*)(void *, DWORD, BYTE *))GAME(0x1B9FA0))(PTRAT(GAME(ACTORS), 0), 0, record);
+        RolesName(record, p->creature || WireMe() < 0 ? -1 : (int)(p->id & 0xFF) - 1);
         for (k = 0; k < 3; k++)
             F32AT(wish, 0xC + k * 4) = shot->place[k] + p->shift[k] + shot->feet[k];
         /* one who takes another's place is not made inside of him: they would throw each other away */
@@ -1138,6 +1218,7 @@ static char Make(void *data)
     return 0;
 }
 
+#define FOLLOWS 4       /* what he does (+0x6C of his mind) */
 /* from now on this character is led; 0 — he is not whole yet */
 static int LeadHim(Puppet *p, BYTE *who)
 {
@@ -1161,6 +1242,12 @@ static int LeadHim(Puppet *p, BYTE *who)
     }
     p->light = p->posture = 0;
     p->parts = n;
+    /* (a companion in the host's game or in a save of this copy's own is nobody's here: he would be taken along into the next level by both games) */
+    if (p->creature && PTRAT(who, 0xD40) && U32AT(PTRAT(who, 0xD40), 0x6C) == FOLLOWS)
+    {
+        ((char (*)(BYTE *))GAME(0x17B5B0))(who);
+        U32AT(PTRAT(who, 0xD40), 0x6C) = 1;
+    }
     p->last = SIM_NOW();
     p->posed = 0;
     p->fresh = 4;
@@ -1249,13 +1336,14 @@ static void Forget(Puppet *p)
    every save */
 static BYTE *Mine(void);
 #define MOST_TRACES 512
-typedef struct { DWORD id; int count; DWORD things[MOST_TRACES]; } Traces;
+typedef struct { DWORD id; const BYTE *record; int count; DWORD things[MOST_TRACES]; } Traces;
 
 static void TracesOf(BYTE *record, Traces *t)
 {
     DWORD *places[MOST_CARRIED];
     int n = Carried(record, places, MOST_CARRIED), bag = (int)U32AT(record, 0xF0), i;
     t->id = U32AT(record, 0x124);
+    t->record = record;
     t->count = 0;
     for (i = 0; i < n; i++)
         if (*places[i] & 0xC0000000)
@@ -1263,6 +1351,15 @@ static void TracesOf(BYTE *record, Traces *t)
     for (i = 0; i < bag && t->count < MOST_TRACES; i++)
         if (U32AT(PTRAT(record, 0xF8), (size_t)i * 12) & 0xC0000000)
             t->things[t->count++] = U32AT(PTRAT(record, 0xF8), (size_t)i * 12);
+}
+
+int NetMade(const BYTE *record)
+{
+    int i;
+    for (i = 0; i < MAX_PUPPETS; i++)
+        if (g_puppets[i].used && g_puppets[i].record == record)
+            return 1;
+    return 0;
 }
 
 /* somebody else here has it: this player, or a body made for another (that of the same player as well, when he has been made anew: the things are the same) */
@@ -1296,7 +1393,14 @@ static void Erase(const Traces *t)
             ((void (*)(DWORD))GAME(0x102520))(t->things[i]);
     }
     if (t->id & 0x40000000)
-        ((void (*)(void *, DWORD))GAME(0x1BA430))(PTRAT(GAME(ACTORS), 0), t->id & 0xFFFFFFF);
+    {
+        /* (a player's body that has been made meanwhile has the number of the one before: it is his now) */
+        BYTE *all = PTRAT(GAME(ACTORS), 0), *his;
+        i = ((int (*)(BYTE *, DWORD))GAME(0x1BA3C0))(all, t->id & 0xFFFFFFF);
+        his = i >= 0 ? PTRAT(PTRAT(all, 0x18), (size_t)i * 8) : NULL;
+        if (i >= 0 && (!his || his == t->record))
+            ((void (*)(void *, DWORD))GAME(0x1BA430))(all, t->id & 0xFFFFFFF);
+    }
 }
 
 static char Erased(void *data)
@@ -1394,11 +1498,13 @@ static void Unknown(BYTE *who)
     AbilitiesGone(who);
     MotionsGone(who);
     PlayGone(who);
+    RolesGone(who);
+    ((char (*)(BYTE *))GAME(0x17B5B0))(who);
     /* his own effects and those they have on others (as FUN_100168b40 ends them) */
     ((void (*)(BYTE *, int))GAME(0x156330))(who, 2);
     for (i = 0; all && i < n && n <= 1024; i++)
     {
-        static const WORD Keeps_[] = {0x770, 0x778, 0x788, 0x798};
+        static const WORD Keeps_[] = {0x770, 0x778, 0x788, 0x798, 0x950};
         BYTE *him = all[i], *his = him ? PTRAT(him, 0xD40) : NULL, *seen;
         if (!him || him == who)
             continue;
@@ -1411,7 +1517,7 @@ static void Unknown(BYTE *who)
         Strike(&PTRAT(him, 0xE50), who, mind);
         if (!his)
             continue;
-        for (k = 0; k < 4; k++)
+        for (k = 0; k < sizeof Keeps_ / sizeof Keeps_[0]; k++)
             Strike(&PTRAT(his, Keeps_[k]), who, mind);
         seen = PTRAT(his, 0x7D0);
         if (seen)
@@ -1596,6 +1702,7 @@ static struct
     DWORD content;
 } g_game = {0, 0, MAX_PLAYERS, 0, 0};
 static DWORD g_told;
+static DWORD g_ways;
 
 /* ------------------------------------------------------------------ words for the player: lines «say» of the file, in the letters of the game's font */
 
@@ -2228,6 +2335,11 @@ int NetAny(const BYTE *who, DWORD *id)
 
 void NetGiven(int from, int given) { SayTo(given ? TOLD_GIVEN : TOLD_TAKEN, WireName(from)); }
 
+int NetSure(const BYTE *who)
+{
+    const Puppet *p = g_led ? PuppetOf(who) : NULL;
+    return p ? !p->leaving && (!p->creature || p->known || p->record) : g_game.host;
+}
 BYTE *NetCounts(DWORD number)
 {
     BYTE *player = PTRAT(GAME(PLAYER), 0), *level = player ? PTRAT(player, 0x10E8) : NULL, **all = level ? (BYTE **)PTRAT(level, 0x110) : NULL;
@@ -2845,7 +2957,9 @@ static void Heard(const Message *m)
             memcpy(&g_others[from].gate, m->data + 4, 4);
             if (g_others[from].locale != *(int *)GAME(LOCALE))
                 ThingsGone(from);
-            else if (g_game.host)
+            else
+                RolesAgain();
+            if (g_others[from].locale == *(int *)GAME(LOCALE) && g_game.host)
             {
                 Sky now;
                 if (TimePace() < 1000)
@@ -2942,6 +3056,11 @@ static void Heard(const Message *m)
     case SAY_GO:
         if (m->size == sizeof(Way) && (from == 0 || g_game.host) && g_others[from].locale == *(int *)GAME(LOCALE))
             Go((const Way *)m->data);
+        break;
+    case SAY_TIES:
+    case SAY_MEET:
+    case SAY_WORDS:
+        RolesHeard(from, m->type, m->data, m->size);
         break;
     default:
         ThingsHeard(from, m->type, m->data, m->size);
@@ -3138,6 +3257,7 @@ static void Over(void)
         if (g_puppets[i].used)
             Free(&g_puppets[i]);
     ThingsLevel(NULL);
+    RolesLevel();
     TimeAlone();
     Fresh();
     g_game.on = g_game.host = 0;
@@ -3200,6 +3320,7 @@ static void Together(BYTE *player)
     }
     FallenStep(Mine(), g_scene, now);
     ThingsStep(now);
+    RolesStep(g_scene, now);
     if (g_game.host)
     {
         static DWORD listed;
@@ -3218,13 +3339,22 @@ static void Together(BYTE *player)
             TakeCreatures(g_scene);
         }
     }
+    if (now - g_ways >= (g_game.tell ? 2000u : 60000u))
+    {
+        /* (a player's own log has it once a minute: whoever is told of a bad game together sees there whether it was the way) */
+        int led = 0;
+        g_ways = now;
+        for (i = CREATURES; i < MAX_PUPPETS; i++)
+            led += g_puppets[i].used && g_puppets[i].who;
+        for (i = 0; i < MAX_PLAYERS; i++)
+            if (g_lag[i].begun && WireHere(i))
+                Log("net way of %d: trip %d ms, shown %d ms later, %d of %d lost; level %d, %s, led here %d", i, WireTrip(i), (int)g_lag[i].delay, g_lag[i].lost_all, g_lag[i].came_all + g_lag[i].lost_all,
+                    g_others[i].locale, g_puppets[i].who ? "is seen" : "is not seen", led);
+    }
     if (g_game.tell && now - g_told >= 2000)
     {
         g_told = now;
         Log("net me %.0f %.0f %.0f", F32AT(player, 0x2C4), F32AT(player, 0x2C8), F32AT(player, 0x2CC));
-        for (i = 0; i < MAX_PLAYERS; i++)
-            if (g_lag[i].begun && WireHere(i))
-                Log("net way of %d: trip %d ms, shown %d ms later, %d of %d lost", i, WireTrip(i), (int)g_lag[i].delay, g_lag[i].lost_all, g_lag[i].came_all + g_lag[i].lost_all);
         for (i = 0; i < MAX_PUPPETS; i++)
             if (g_puppets[i].used && g_puppets[i].who)
             {
@@ -3329,6 +3459,7 @@ static char Tick(void *data)
             memset(g_dropped, 0, sizeof g_dropped);
             AwakeLevel();
             FallenLevel();
+            RolesLevel();
             ThingsLevel(scene);
             if (g_game.on && scene)
             {
@@ -3587,6 +3718,7 @@ static int Hooks(void)
         WireNote(Noted);
         whole &= AwakeBegin(g_of_image);
         whole &= FallenBegin(g_of_image);
+        whole &= RolesBegin(g_of_image);
         g_travel = (TravelFn)Detour(0x1250E0, 10, (void *)OnTravel);
         if (!g_travel)
             Log("net travel off");
@@ -3686,6 +3818,7 @@ void NetStart(BYTE *image, const wchar_t *dir)
     if (g_offered)
     {
         Log("net offered port=%d most=%d", g_offered_port, g_offered_most);
+        RolesAlone(g_of_image);
         return;
     }
     if (!Hooks())

@@ -10,7 +10,8 @@ enum { OF_PLAYER = 1, OF_CREATURE, OF_THING, OF_HAND };
 enum
 {
     SAY_LOOK = WIRE_OWN, SAY_WHERE, SAY_BLOW, SAY_STEP, SAY_WHO, SAY_BEING, SAY_TIME, SAY_SOUND,
-    SAY_ASK, SAY_ALL, SAY_REST, SAY_NEW, SAY_GONE, SAY_LOCK, SAY_WANT, SAY_HOLDS, SAY_GO, SAY_SKY, SAY_PEOPLE, SAY_PRICE
+    SAY_ASK, SAY_ALL, SAY_REST, SAY_NEW, SAY_GONE, SAY_LOCK, SAY_WANT, SAY_HOLDS, SAY_GO, SAY_SKY, SAY_PEOPLE, SAY_PRICE,
+    SAY_TIES, SAY_MEET, SAY_WORDS
 };
 
 /* eck_net.c */
@@ -40,6 +41,8 @@ int NetAny(const BYTE *who, DWORD *id);                 /* of anybody */
 void NetGiven(int from, int given);                     /* a word for the player: another has put something into his bag, or has taken it */
 void NetTellPeople(int to);                             /* the host: who is in the level, to one who comes */
 BYTE *NetCounts(DWORD number);                          /* the host: the creature of that number whom he counts */
+int NetSure(const BYTE *who);                           /* 1 — it is known whom of the host's this body stands for; at the host always */
+int NetMade(const BYTE *record);                        /* 1 — this is the record of a body made here for another copy's character */
 float NetRaised(const BYTE *who);                       /* how far a player who lies there has been raised, 0…1 */
 void NetPrice(void);                                    /* this player has been saved from the depth: the host pays */
 const char *NetText(const char *what);                  /* the words of a line «say» of the file */
@@ -54,6 +57,18 @@ int FallenShot(BYTE *out);                              /* goes with every snaps
 int FallenHeard(int from, DWORD id, const BYTE *p, int size);
 float FallenRaised(void);
 void FallenPrice(int whose);
+
+/* eck_roles.c: what people are to each other — roles, companions —, whom a companion goes after, who talks with whom and what is said */
+int RolesBegin(BYTE *image);
+void RolesLevel(void);
+void RolesStep(BYTE *scene, DWORD now);                 /* before each step of the world, */
+void RolesAlone(BYTE *image);                           /* a copy that has the network and is played alone */
+void RolesAgain(void);                                  /* somebody has come who has not been told */
+void RolesHeard(int from, int type, const BYTE *data, int size);
+void RolesName(BYTE *record, int place);                /* main thread: the number of a body made here; place — the player's, -1 — a creature */
+void RolesStrange(BYTE *record);                        /* a record out of another copy: the numbers in it are not those of this one */
+void RolesUnseen(BYTE *who);                            /* main thread: he goes, no talk and no words are his any more */
+void RolesGone(BYTE *who);                              /* the same for the talks alone, in the world's thread */
 
 /* eck_awake.c: the creatures of the host are awake round everybody who plays, not round him alone */
 int AwakeBegin(BYTE *image);
