@@ -49,7 +49,7 @@ Walls, floors and ground have brushes of their own; all keys are listed under **
 
 ## Play together
 
-With the mod **Multiplayer** the main menu of a copy has a network game for up to four players: one creates it and tells the others the address, they join. Everybody needs the same mods, but the kit's own three do not count; players without mods play with players without mods. Over the internet the host has to open the port in the router, or everybody joins one virtual network. If the host's game closes, the others play on and look for it for five minutes: start it again, choose "Host" and then "Continue", and they come back by themselves. Two people on two computers have played 0.9.80; what went wrong there has been mended since, and the versions after it have been tried on one computer only.
+With the mod **Multiplayer** the main menu of a copy has a network game for up to four players: one creates it and tells the others the address, they join. Everybody needs the same mods, but the kit's own three do not count; players without mods play with players without mods. Over the internet the host has to open the port in the router, or everybody joins one virtual network. If the host's game closes, the others play on and look for it for five minutes: start it again, choose "Host" and then "Continue", and they come back by themselves. Everybody needs the same version of the kit: 0.9.85 does not play with older ones and says so. Two people on two computers have played 0.9.84 for half an hour; what was not the same for both of them (the fire a lever lets out of a grate, creatures that stood still like posts, flags) has been mended in 0.9.85, which has been tried on one computer so far.
 
 ## If something goes wrong
 

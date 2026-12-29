@@ -28,7 +28,8 @@
 #define MOST_ZONES 8192
 #define MOST_WOKEN 4096
 #define MOST_CLOTHS 512
-#define CLOSE 3500.0f           /* centimetres: whatever the zones are */
+/* Centimetres, whatever the zones are: a little farther than a guest's own game looks (forty metres), or it has somebody in its world whom the host's has not - he would stand there like a post (till 0.9.85: 35 metres) */
+#define CLOSE 4300.0f
 #define LINKS 2                 /* so many zones on from that of a player are near him: one more than for the game, for the word has to get to another computer */
 #define WHOLE_REACH 1e9f
 

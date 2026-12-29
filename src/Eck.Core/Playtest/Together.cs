@@ -118,6 +118,7 @@ public static class TogetherFile
             .Append("say carried Големы вынесли вас за границу запретной части\nen say carried The golems have carried you out of the forbidden part\n")
             .Append("say given % кладёт вещь вам в сумку\nsay taken % берёт у вас вещь\nen say given % puts something into your bag\nen say taken % takes something from you\n")
             .Append("say first % берёт эту вещь раньше вас\nen say first % got to this thing first\n")
+            .Append("say salve % лечит вас мазью\nen say salve % treats your wounds with salve\nsay elixir % даёт вам выпить эликсир\nen say elixir % gives you an elixir to drink\n")
             .Append("en say came % has joined you\nen say gone % has left the game\nen say lost The host is gone. Play on: the game keeps looking for them\nen say content The host has a different level or mod\n")
             .Append("en say version The host has a different version of the kit\nen say fell You are out cold. A friend can raise you by standing next to you for a moment\nen say away % is going to another level, and so are you\n");
         return GameText.Encode(t.ToString()) ?? throw new InvalidOperationException("eck_net.txt: знаков нет в шрифте игры");

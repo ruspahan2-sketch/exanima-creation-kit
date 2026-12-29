@@ -3,15 +3,15 @@
 #include "eck_game.h"
 #include "eck_wire.h"
 
-/* what a packet of snapshots is made of: whose the next one is, then his number — of things the time — then what is told of it */
-enum { OF_PLAYER = 1, OF_CREATURE, OF_THING, OF_HAND };
+/* what a packet of snapshots is made of: whose the next one is, then his number — of things and of cloth the time — then what is told of it */
+enum { OF_PLAYER = 1, OF_CREATURE, OF_THING, OF_HAND, OF_SHEET };
 
 /* messages that come whole and in order */
 enum
 {
     SAY_LOOK = WIRE_OWN, SAY_WHERE, SAY_BLOW, SAY_STEP, SAY_WHO, SAY_BEING, SAY_TIME, SAY_SOUND,
     SAY_ASK, SAY_ALL, SAY_REST, SAY_NEW, SAY_GONE, SAY_LOCK, SAY_WANT, SAY_HOLDS, SAY_GO, SAY_SKY, SAY_PEOPLE, SAY_PRICE,
-    SAY_TIES, SAY_MEET, SAY_WORDS, SAY_CAST, SAY_ENDS, SAY_RUNS, SAY_ALARM
+    SAY_TIES, SAY_MEET, SAY_WORDS, SAY_CAST, SAY_ENDS, SAY_RUNS, SAY_ALARM, SAY_TURNS, SAY_SHEET, SAY_USED
 };
 
 /* eck_net.c */
@@ -114,6 +114,23 @@ void ThingsGone(int place);                             /* a player has gone, or
 int ThingsNumber(const BYTE *body, DWORD *id);          /* 1 — it is a thing that goes round: its number in every game */
 BYTE *ThingsBody(DWORD id);
 void ThingsForget(const BYTE *who);                     /* he is freed: nothing is his throw any more */
+void ThingsPressed(BYTE *node);                         /* the main thread: this player has clicked a thing of the level; a button is his from now on */
+void ThingsAnew(const BYTE *node);                      /* the main thread: what lies in the level has been used, cleaned or mended where it lies: told anew */
+int ThingsOurs(BYTE *body);                             /* 1 — how it moves is counted here: a part of somebody, what he holds, what this player has just thrown */
+
+/* eck_uses.c: what somebody uses: a salve on another, a brick that opens a door, a hand of stone */
+int UsesBegin(BYTE *image);
+void UsesLevel(BYTE *scene);                            /* another level, or none */
+void UsesHeard(int from, const BYTE *data, int size);
+int UsesSpent(const BYTE *node);                        /* 1 — a salve, an elixir, a stone that mends: some of it is used up */
+
+/* eck_cloth.c: the flags and curtains of the level. Whoever goes through one leads it */
+int SheetsBegin(BYTE *image);
+void SheetsLevel(void);                                 /* another level, or none */
+void SheetsStep(DWORD now);                             /* before each step of the world */
+void SheetsGone(int place);
+int SheetShot(int from, DWORD time, const BYTE *data, int size);    /* the bytes it took; 0 — it is not whole */
+void SheetHeard(int from, const BYTE *data, int size);
 
 /* eck_stores.c: what chests and people hold */
 int StoresBegin(BYTE *image);

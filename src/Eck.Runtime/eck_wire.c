@@ -17,7 +17,7 @@
 #include "eck_runtime.h"
 #include "eck_wire.h"
 
-#define PROTOCOL 6
+#define PROTOCOL 7              /* 7 - 0.9.85: what a lever has set going is told by him who has drawn it (SAY_TURNS) */
 #define MOST_MESSAGE (4 << 20)
 #define MOST_WAITING (16 << 20)
 #define SHOTS 256

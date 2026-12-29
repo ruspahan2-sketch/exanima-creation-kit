@@ -35,6 +35,8 @@
 #define CREATURES (2 * MAX_PLAYERS)
 #define HOT 0x10000             /* +0xC of a weapon: it wounds whom it meets */
 #define TOUCHES_NOTHING 0x900   /* +8 of a body: no other body (0x800), none of what is built (0x100) */
+#define NOTHING_BUILT 0x100
+#define LIES 0xA00              /* +0xDF4: he is falling, lies, is dead */
 #define MOST_RECORD 0x8000
 #define MOST_ITEM 0x4000
 #define MOST_CARRIED 40
@@ -116,6 +118,7 @@ typedef struct
 #define STANDS_RUNS 4
 #define STANDS_HIDDEN 0x18
 #define STANDS_ASLEEP 0x20
+#define STEPS_AT 6              /* the two highest bits: how many steps he has taken, modulo four (Trod) */
 #define HIDDEN 0x30000
 #define SHOT_HEAD 53
 #define SHOT_MOST (SHOT_HEAD + PARTS * 6 + THINGS * 12 + 4 + BLADES * 6 + 6)
@@ -163,8 +166,26 @@ static void Feels(const BYTE *mind, BYTE mood[4])
     }
 }
 
+/* The steps of whoever is counted here. The game sounds a step in the step of its owner (FUN_1001760f0 as he walks, FUN_1001603f0 in a fight, FUN_100178350), and nobody counts that of a body that is led. So its own
+   game tells the others how many he has taken, and they sound them (Treads). Till 0.9.85 the feet of such a body knocked on the floor instead */
+#define WALKERS 256
+static struct { const BYTE *who; DWORD steps; } g_walkers[WALKERS];
+
+static DWORD *StepsOf(const BYTE *who, int add)
+{
+    unsigned k = (unsigned)((ULONG_PTR)who >> 4) * 2654435761u >> 24, n;
+    for (n = 0; n < WALKERS && g_walkers[k].who; k = (k + 1) & (WALKERS - 1), n++)
+        if (g_walkers[k].who == who)
+            return &g_walkers[k].steps;
+    if (!add || n >= WALKERS / 2)
+        return NULL;
+    g_walkers[k].who = who;
+    return &g_walkers[k].steps;
+}
+
 static int ReadBody(BYTE *who, Shot *s)
 {
+    const DWORD *steps;
     int n = (int)U32AT(who, 0x910), i, k;
     /* (+0x4C8 is 0 of one who lies without feeling: his body is there all the same) */
     if (n < 2 || n > PARTS)
@@ -180,7 +201,8 @@ static int ReadBody(BYTE *who, Shot *s)
     s->phase = s->state & 0x800 ? (who == NetMine() ? FallenRaised() : 0) : F32AT(who, 0xA28);
     s->yaw = atan2f(F32AT(who, 0xA48), F32AT(who, 0xA50));
     s->look = (BYTE)(int)floorf(atan2f(F32AT(who, 0xCB0), F32AT(who, 0xCB8)) * (128 / 3.14159265f) + 0.5f);
-    s->marks = (BYTE)((who[0x12EA] ? STANDS_GOES : 0) | (who[0x12F6] ? STANDS_READY : 0) | (U32AT(who, 0x10F4) & 4 ? STANDS_RUNS : 0) | (U32AT(who, 0xDF8) & HIDDEN) >> 13 | (AlarmSleeps(who) ? STANDS_ASLEEP : 0));
+    steps = StepsOf(who, 0);
+    s->marks = (BYTE)((steps ? *steps & 3 : 0) << STEPS_AT | (who[0x12EA] ? STANDS_GOES : 0) | (who[0x12F6] ? STANDS_READY : 0) | (U32AT(who, 0x10F4) & 4 ? STANDS_RUNS : 0) | (U32AT(who, 0xDF8) & HIDDEN) >> 13 | (AlarmSleeps(who) ? STANDS_ASLEEP : 0));
     s->parts = (BYTE)n;
     memcpy(s->place, who + 0x2C4, 12);
     for (i = 0; i < 3; i++)
@@ -412,11 +434,17 @@ typedef struct
     LONG unseen;                    /* the windows that show him are to be shut before he goes (StoresUnseen) */
     int faults;                     /* so many of his steps have failed */
     float off;                      /* how far from the pose the body was held at the last step, centimetres */
+    int stands;                     /* he is on his feet: his own game has counted what is built already */
+    float held;                     /* the part of him that was kept farthest from where it was put at the last step, */
+    int caught, loose;              /* for so many steps one has been; so many he went through everything the last time, */
+    DWORD freed;                    /* and when that was */
     float pose[PARTS + THINGS][4][3], place[3], shift[3];
     float put[PARTS + THINGS][3], give[PARTS + THINGS][3];  /* the middle of a part as it was put at the last step, and how far it has given way to whoever runs into it */
     float weight[PARTS];            /* one through the mass of his parts */
     int light;                      /* a clip leads him: he moves nobody here (the same in his own game) */
     int posture;                    /* how he holds himself there (NetPosture) */
+    int steps;                      /* how many he has taken there, modulo four; 4 - it is known */
+    float fast;                     /* centimetres a step of the world, along the ground */
     /* the blow he does: which of his weapons wound now, which have met somebody already */
     int blow, slot;
     float phase;
@@ -711,6 +739,8 @@ static void Pose(Puppet *p, const Shot *s)
             p->thing[i] = t;
         }
     }
+    if (p->posed)
+        p->fast += (min(sqrtf((places[0][0] - p->place[0]) * (places[0][0] - p->place[0]) + (places[0][2] - p->place[2]) * (places[0][2] - p->place[2])), 20.0f) - p->fast) * 0.05f;
     memcpy(p->place, places[0], 12);
     p->posed = p->posed ? 2 : 1;
 }
@@ -746,12 +776,15 @@ static void Armed(BYTE *who)
         U32AT(who, 0xDF4) = 0;
 }
 
+static void Treads(Puppet *p, int steps);
+
 /* what the rest of the game reads of him: what is left of him, what he does; the blow he strikes. The weapons of the host's creatures wound here whom they meet here: it is this game
    that shows their blow to this player, and he parries what he sees. What other players' weapons meet, their own games tell */
 static void States(Puppet *p, const Shot *s)
 {
     BYTE *who = p->who;
     int i;
+    Treads(p, s->marks >> STEPS_AT);
     F32AT(who, 0xD5C) = s->left[0];
     F32AT(who, 0xD58) = s->left[1];
     F32AT(who, 0xD74) = s->left[2];
@@ -838,18 +871,48 @@ static void States(Puppet *p, const Shot *s)
     Armed(who);
 }
 
-/* he goes through everything and everybody, and they through him */
-static void Thin(Puppet *p, int on)
+/* Whom and what he touches here: nothing at all when he has just been put somewhere, is on his way out or waits to take another's place.
+   What is built - walls, floors, stairs - whoever is on his feet does not touch either: his own game has counted that, and here it could only keep him back. Between two snapshots he goes straight, and that way leads
+   through a corner his own game took him round; the collisions of the game look where a part was the step before, so what has once got to the other side of a wall or a floor stays there for good, whatever pose it is to
+   have. SEEN (the user's point 115, «creatures stand like posts at the other player's, and at mine they are not there»): a man of exanima02 stood half under the planks for as long as anybody looked in the guest's
+   world, and walked about in the host's. Whoever lies touches the floor: his fall is heard, and only what lies on something goes to rest. What he holds touches walls: a blade rings on them */
+static void Thin(Puppet *p)
 {
+    DWORD all = p->fresh > 0 || p->leaving || (p >= &g_puppets[COMING] && p < &g_puppets[CREATURES]) ? TOUCHES_NOTHING : 0, him = p->stands ? all | NOTHING_BUILT : all;
     int i;
     for (i = 0; i < p->parts; i++)
-        U32AT(p->part[i], 8) = on ? U32AT(p->part[i], 8) | TOUCHES_NOTHING : U32AT(p->part[i], 8) & ~TOUCHES_NOTHING;
+        if ((U32AT(p->part[i], 8) & TOUCHES_NOTHING) != him)
+            U32AT(p->part[i], 8) = (U32AT(p->part[i], 8) & ~TOUCHES_NOTHING) | him;
     for (i = 0; i < THINGS; i++)
     {
         BYTE *t = PTRAT(p->who, Held[i]);
         if (t && PTRAT(t, 0x580) == p->who && (int)U32AT(t, 0x468) < 0)
-            U32AT(t, 8) = on ? U32AT(t, 8) | TOUCHES_NOTHING : U32AT(t, 8) & ~TOUCHES_NOTHING;
+            U32AT(t, 8) = (U32AT(t, 8) & ~TOUCHES_NOTHING) | all;
     }
+}
+
+/* What holds him back all the same - a door that stands otherwise here, a table, somebody in a narrow place - has him for good when it has come between him and his place. So whoever is kept half a step off for a third
+   of a second is set down where he is to be, and goes through everything for a moment; for a longer one when it happens again at once */
+#define CAUGHT 40.0f
+#define CAUGHT_FOR 30           /* steps of the world */
+#define LOOSE_MOST 160
+static void Caught(Puppet *p, DWORD now)
+{
+    float held = p->held;
+    p->held = 0;
+    if (p->posed < 2 || p->fresh > 0 || p->leaving)
+        return;
+    p->caught = held > CAUGHT ? p->caught + 1 : max(p->caught - 1, 0);
+    if (p->caught < CAUGHT_FOR)
+        return;
+    p->loose = p->loose && now - p->freed < 5000 ? min(p->loose * 2, LOOSE_MOST) : 4;
+    p->freed = now;
+    p->caught = 0;
+    p->posed = 0;
+    p->fresh = p->loose;
+    Thin(p);
+    if (NetTell())
+        Log("net %X was held %.0f cm off: loose for %d steps", p->id, held, p->loose);
 }
 
 static void Face(BYTE *who, float yaw)
@@ -916,6 +979,20 @@ static void Sees(BYTE *mind)
 
 static void Forget(Puppet *p);
 
+/* nobody leads him any longer: he is as every body of the game is */
+static void Solid(Puppet *p)
+{
+    p->fresh = p->leaving = p->stands = 0;
+    __try
+    {
+        Thin(p);
+    }
+    __except (EXCEPTION_EXECUTE_HANDLER)
+    {
+        Log("net fault solid %X", p->id);
+    }
+}
+
 /* The game takes a creature nobody is near to out of the world, and it is his own mind that does it (FUN_1000b4570). The mind of one who is led does not come to that: till 0.9.84 whoever had once been in a guest's
    world stayed there, however long he had been resting in the host's. SEEN: the host's game had fallen and come back, and there were 33 in the guest's world where the host's had 9: its steps took twice as long.
    So it is done here in the same way. What brings him back is his mind, which is asked while he is out (NetAwake, eck_awake.c) */
@@ -952,13 +1029,14 @@ static void Step(Puppet *p)
         /* he was out of the world, or the game stood: he has not flown here from where he was */
         p->posed = p->playing = 0;
         p->fresh = max(p->fresh, 4);
-        Thin(p, 1);
+        Thin(p);
     }
     if (passed > 100)
         passed = 12;
     newest = Newest(p);
     if (p->posed)
         p->off = fabsf(F32AT(who, 0x2C4) - p->place[0]) + fabsf(F32AT(who, 0x2CC) - p->place[2]);
+    Caught(p, now);
     if (newest)
     {
         double want = (double)newest->time - (g_mirror_delay >= 0 ? g_mirror_delay : LagOf(p)), lack, before = p->play;
@@ -979,10 +1057,11 @@ static void Step(Puppet *p)
             {
                 p->posed = 0;
                 p->fresh = max(p->fresh, 4);
-                Thin(p, 1);
             }
-            if (p->fresh > 0 && --p->fresh == 0 && !p->leaving && !(p >= &g_puppets[COMING] && p < &g_puppets[CREATURES]))
-                Thin(p, 0);
+            if (p->fresh > 0)
+                p->fresh--;
+            p->stands = !(s.state & LIES);
+            Thin(p);
             if (s.parts != p->parts)
                 return;
             Pose(p, &s);
@@ -1023,7 +1102,10 @@ int PuppetStep(BYTE *who)
         p->posed = p->playing = 0;
         p->count = 0;
         if (++p->faults > 3)
+        {
+            Solid(p);
             Forget(p);
+        }
     }
     return 1;
 }
@@ -1044,6 +1126,8 @@ static void Gives(Puppet *p, int b, const BYTE *part, float out[4][3])
     /* (the floor holds the feet up: that is no push) */
     for (i = 0; i < 3; i += 2)
         p->give[b][i] = p->posed > 1 ? (p->give[b][i] + now[i] - p->put[b][i]) * 0.8f : 0;
+    if (p->posed > 1)
+        p->held = max(p->held, sqrtf((now[0] - p->put[b][0]) * (now[0] - p->put[b][0]) + (now[1] - p->put[b][1]) * (now[1] - p->put[b][1]) + (now[2] - p->put[b][2]) * (now[2] - p->put[b][2])));
     far_ = sqrtf(p->give[b][0] * p->give[b][0] + p->give[b][2] * p->give[b][2]);
     if (!(far_ > 0.3f && far_ < 200))
         p->give[b][0] = p->give[b][2] = 0;
@@ -1391,7 +1475,7 @@ static int LeadHim(Puppet *p, BYTE *who)
     p->posed = 0;
     p->fresh = 4;
     p->who = who;
-    Thin(p, 1);
+    Thin(p);
     Remember();
     return 1;
 }
@@ -1408,7 +1492,7 @@ static void Leave(Puppet *p)
         p->id |= 0x20000000;        /* (nobody is to find him by his number any more) */
         PowersGone(p->who);
         p->unseen = StoresUnseen(p->who);
-        Thin(p, 1);
+        Thin(p);
     }
 }
 
@@ -1799,7 +1883,7 @@ static void Free(Puppet *p)
     if (who)
     {
         who[0x1318] = 0;
-        Thin(p, 0);
+        Solid(p);
         if (Alive(who))
         {
             /* from the pose he is in, as the game takes one who rises (eck_motions.c does the same at the end of a clip) */
@@ -1894,8 +1978,8 @@ static DWORD g_ways;
 
 /* ------------------------------------------------------------------ words for the player: lines «say» of the file, in the letters of the game's font */
 
-enum { TOLD_CAME, TOLD_GONE, TOLD_LOST, TOLD_CONTENT, TOLD_VERSION, TOLD_FELL, TOLD_WAIT, TOLD_AWAY, TOLD_GIVEN, TOLD_TAKEN, TOLD_OTHERS, TOLD_COUNT = TOLD_OTHERS + 12 };
-static const char *const ToldNames[TOLD_COUNT] = {"came", "gone", "lost", "content", "version", "fell", "wait", "away", "given", "taken", "alone", "down", "helps", "lies", "rises", "chasm", "price", "nobody", "carried", "silent", "quiet", "first"};
+enum { TOLD_CAME, TOLD_GONE, TOLD_LOST, TOLD_CONTENT, TOLD_VERSION, TOLD_FELL, TOLD_WAIT, TOLD_AWAY, TOLD_GIVEN, TOLD_TAKEN, TOLD_OTHERS, TOLD_COUNT = TOLD_OTHERS + 14 };
+static const char *const ToldNames[TOLD_COUNT] = {"came", "gone", "lost", "content", "version", "fell", "wait", "away", "given", "taken", "alone", "down", "helps", "lies", "rises", "chasm", "price", "nobody", "carried", "silent", "quiet", "first", "salve", "elixir"};
 static char g_told_text[2][TOLD_COUNT][160];    /* in Russian, in English */
 
 static void SayLine(const char *line, int english)
@@ -2296,7 +2380,7 @@ static BYTE *Whose(const float *at)
     return who;
 }
 
-/* the steps and the falls of a body that is led sound by themselves: its feet do touch the floor here. A cry, a breath, the swish of a blow are his own game's word */
+/* the falls of a body that is led sound by themselves: whoever lies touches the floor here (his steps: Treads). A cry, a breath, the swish of a blow are his own game's word */
 typedef struct { DWORD id; BYTE of, rest; WORD set; float loud, pitch; } Sound;
 
 /* 1 — it is not to sound here */
@@ -2373,8 +2457,49 @@ static void OnSoundKept(void *mixer, int *set, const float *at, float loud, floa
         g_sound_kept(mixer, set, at, loud, pitch, channel);
 }
 
+/* the sound of a step has gone out here: whose? His set of steps (+0xF00: by what he has on his feet) and one of his two channels (+0xEE8) say it */
+static void Trod(const int *set, const void *channel)
+{
+    BYTE *me = Mine(), *level = me ? PTRAT(me, 0x10E8) : NULL, **all = level ? (BYTE **)PTRAT(level, 0x110) : NULL;
+    int n = all ? (int)U32AT(level, 0x10C) : 0, i;
+    for (i = 0; i < n && i < 4096; i++)
+        if (all[i] && PTRAT(all[i], 0xF00) == (const BYTE *)set && (PTRAT(all[i], 0xEE8) == (const BYTE *)channel || PTRAT(all[i], 0xEF0) == (const BYTE *)channel))
+        {
+            DWORD *steps = StepsOf(all[i], 1);
+            if (steps)
+                ++*steps;
+            return;
+        }
+}
+
+/* and one who is led has taken one: as loud as the game makes it, by how fast he goes (+0xA74 there; that is centimetres a step of the world) */
+static float Chance(void) { return rand() * (1.0f / RAND_MAX); }
+
+static void Treads(Puppet *p, int steps)
+{
+    BYTE *who = p->who, *set = PTRAT(who, 0xF00), *channel;
+    float fast = min(p->fast, 8.0f);
+    int had = p->steps;
+    p->steps = steps | 4;       /* (4 - it is known) */
+    if (had == (steps | 4) || !(had & 4) || p->posed < 2 || p->fresh > 0 || !set || !PTRAT(who, 0xEE8) || !g_sound_two)
+        return;
+    U32AT(who, 0xEF8) = ~U32AT(who, 0xEF8) & 1;
+    channel = PTRAT(who, 0xEE8 + (size_t)U32AT(who, 0xEF8) * 8);
+    if (channel)
+        g_sound_two((int *)set, (const float *)(who + 0xADC), F32AT(who, 0xF58) * F32AT(who, 0x994) * (0.5f + 0.5f * Chance()) * (0.0064f * fast * fast + 0.01f), (0.9f + 0.2f * Chance()) * (0.85f + 0.05f * fast), channel);
+}
+
 static void OnSoundTwo(int *set, const float *at, float loud, float pitch, void *channel)
 {
+    if (g_game.on && set && channel && WireMe() >= 0)
+        __try
+        {
+            Trod(set, channel);
+        }
+        __except (EXCEPTION_EXECUTE_HANDLER)
+        {
+            Log("net fault whose step");
+        }
     if (!Noise(set, at, loud, pitch))
         g_sound_two(set, at, loud, pitch, channel);
 }
@@ -3059,6 +3184,15 @@ static int Friends(void)
     return 0;
 }
 
+/* 1 — he is in this player's level. What he has said last counts from the moment it is on the wire: what the others say is heard a second after a level has begun, and later on a slow computer. SEEN: a guest went on into
+   the next level right after he had come; as far as he knew the host was still in the one before; he asked nobody, went alone, and waited two minutes there for a host who knew nothing of it. And a host who was asked
+   in that first second thought the same of the guest, and stayed */
+static int IsWithMe(int who)
+{
+    int here = *(int *)GAME(LOCALE);
+    return WireHere(who) && (g_others[who].locale == here || g_is_in[who] == here);
+}
+
 /* the main thread, in the place of the game's: way — the level, the gate, marks */
 static char OnTravel(DWORD *way)
 {
@@ -3080,7 +3214,8 @@ static char OnTravel(DWORD *way)
             WireSay(WIRE_ALL, SAY_GO, &w, sizeof w);
             told = 1;
         }
-        else if (!g_led_away && g_others[0].locale == *(int *)GAME(LOCALE))
+        /* (the host may be on his way here still: he hears it when he has come. SEEN in a check: a guest who was there sooner went on alone, was led back to the host five seconds later, and nobody went on) */
+        else if (!g_led_away && WireHere(0) && (IsWithMe(0) || g_host_goes.locale == *(int *)GAME(LOCALE)))
         {
             WireSay(0, SAY_GO, &w, sizeof w);
             ((void (*)(void *))GAME(0xEDD0))(way);
@@ -3220,6 +3355,7 @@ static void Heard(const Message *m)
         SayTo(TOLD_GONE, WireName(from));
         g_others[from].locale = 0;
         ThingsGone(from);
+        SheetsGone(from);
         PowersLeft(from);
         if (from == g_tempo_of)
             TimeAlone();
@@ -3251,6 +3387,7 @@ static void Heard(const Message *m)
         {
             g_others[from].locale = 0;
             ThingsGone(from);
+            SheetsGone(from);
             PowersLeft(from);
         }
         break;
@@ -3281,6 +3418,7 @@ static void Heard(const Message *m)
             if (g_others[from].locale != *(int *)GAME(LOCALE))
             {
                 ThingsGone(from);
+                SheetsGone(from);
                 PowersLeft(from);
             }
             else
@@ -3387,7 +3525,7 @@ static void Heard(const Message *m)
             break;
         if (!from)
             memcpy(&g_host_goes, m->data, sizeof g_host_goes);
-        if (g_others[from].locale == *(int *)GAME(LOCALE))
+        if (IsWithMe(from))
             Go((const Way *)m->data);
         break;
     case SAY_CAST:
@@ -3396,8 +3534,14 @@ static void Heard(const Message *m)
         if (g_others[from].locale == *(int *)GAME(LOCALE))
             PowersHeard(from, m->type, m->data, m->size);
         break;
+    case SAY_SHEET:
+        SheetHeard(from, m->data, m->size);
+        break;
     case SAY_ALARM:
         AlarmHeard(from, m->data, m->size);
+        break;
+    case SAY_USED:
+        UsesHeard(from, m->data, m->size);
         break;
     case SAY_TIES:
     case SAY_MEET:
@@ -3529,6 +3673,14 @@ static void ShotCame(int from, const BYTE *data, int size)
             p += 5 + n;
             continue;
         }
+        if (what == OF_SHEET)
+        {
+            n = SheetShot(from, id, p + 5, (int)(end - p) - 5);
+            if (!n)
+                return;
+            p += 5 + n;
+            continue;
+        }
         if (what == OF_HAND)
         {
             n = FallenHeard(from, id, p + 5, (int)(end - p) - 5);
@@ -3596,6 +3748,7 @@ static void Over(void)
     for (i = 0; i < MAX_PLAYERS; i++)
     {
         ThingsGone(i);
+        SheetsGone(i);
         if (g_puppets[i].used && g_puppets[i].who)
             Leave(&g_puppets[i]);
         if (g_puppets[COMING + i].used && g_puppets[COMING + i].who)
@@ -3605,6 +3758,8 @@ static void Over(void)
         if (g_puppets[i].used)
             Free(&g_puppets[i]);
     ThingsLevel(NULL);
+    SheetsLevel();
+    UsesLevel(NULL);
     RolesLevel();
     PowersAlone();
     TimeAlone();
@@ -3668,6 +3823,7 @@ static void Together(BYTE *player)
     Unheard();
     FallenStep(Mine(), g_scene, now);
     ThingsStep(now);
+    SheetsStep(now);
     RolesStep(g_scene, now);
     PowersStep(now);
     if (g_game.host)
@@ -3794,11 +3950,14 @@ static void Begins_(BYTE *scene, DWORD began)
     g_taken = 0;
     memset(g_unknown, 0, sizeof g_unknown);
     memset(g_dropped, 0, sizeof g_dropped);
+    memset(g_walkers, 0, sizeof g_walkers);
     AwakeLevel();
     FallenLevel(scene ? Mine() : NULL, began);
     RolesLevel();
     PowersLevel();
     ThingsLevel(scene);
+    SheetsLevel();
+    UsesLevel(scene);
 }
 
 /* The main thread, while a level is about to be taken apart and its world stands (eck_mend.c). What has been heard by now is still done; then (last) there is nobody and nothing of it any more, and whatever goes on
@@ -4105,6 +4264,8 @@ static int Hooks(void)
         whole &= RolesBegin(g_of_image);
         whole &= PowersBegin(g_of_image);
         whole &= AlarmBegin(g_of_image);
+        whole &= SheetsBegin(g_of_image);
+        whole &= UsesBegin(g_of_image);
         g_travel = (TravelFn)Detour(0x1250E0, 10, (void *)OnTravel);
         if (!g_travel)
             Log("net travel off");
